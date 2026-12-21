@@ -395,3 +395,46 @@ main {
     display: none;
   }
 }
+
+/* FIX SNOWFALL */
+.snowfall {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100vh !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  z-index: 9999 !important;
+}
+
+.snowfall span {
+  position: absolute !important;
+  display: block !important;
+  top: -40px !important;
+  animation-name: snow-fall-fixed !important;
+  animation-timing-function: linear !important;
+  animation-iteration-count: infinite !important;
+  will-change: transform !important;
+}
+
+.snowfall span:nth-child(1) { left: 3%; animation-duration: 7s !important; animation-delay: -2s !important; }
+.snowfall span:nth-child(2) { left: 12%; animation-duration: 11s !important; animation-delay: -8s !important; }
+.snowfall span:nth-child(3) { left: 21%; animation-duration: 8s !important; animation-delay: -4s !important; }
+.snowfall span:nth-child(4) { left: 30%; animation-duration: 13s !important; animation-delay: -10s !important; }
+.snowfall span:nth-child(5) { left: 39%; animation-duration: 9s !important; animation-delay: -5s !important; }
+.snowfall span:nth-child(6) { left: 48%; animation-duration: 12s !important; animation-delay: -7s !important; }
+.snowfall span:nth-child(7) { left: 57%; animation-duration: 8s !important; animation-delay: -3s !important; }
+.snowfall span:nth-child(8) { left: 66%; animation-duration: 14s !important; animation-delay: -11s !important; }
+.snowfall span:nth-child(9) { left: 75%; animation-duration: 10s !important; animation-delay: -6s !important; }
+.snowfall span:nth-child(10) { left: 84%; animation-duration: 12s !important; animation-delay: -9s !important; }
+.snowfall span:nth-child(11) { left: 93%; animation-duration: 9s !important; animation-delay: -4s !important; }
+.snowfall span:nth-child(n+12) { animation-duration: 15s !important; }
+
+@keyframes snow-fall-fixed {
+  0% {
+    transform: translate3d(0, -50px, 0) rotate(0deg);
+  }
+  100% {
+    transform: translate3d(70px, 110vh, 0) rotate(360deg);
+  }
+}
