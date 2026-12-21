@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Lucky Games</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <div><div class="eyebrow">WELCOME TO</div><h1>LUCKY <span>GAMES</span></h1></div>
+      <div class="avatar">🎮</div>
+    </header>
+    <section class="wallet panel">
+      <div><div class="muted">ТВОЙ БАЛАНС</div><div class="balance">🪙 <b id="coins">500</b></div></div>
+      <button class="small" id="daily">🎁 Бонус дня</button>
+    </section>
+    <section class="section-head"><h2>Игры</h2><span>6 развлечений</span></section>
+    <section class="games">
+      <button class="game" data-game="slots"><i>🎰</i><b>Слоты</b><small>Собери комбинацию</small></button>
+      <button class="game" data-game="plums"><i>🍒</i><b>Сливы</b><small>Поймай совпадение</small></button>
+      <button class="game" data-game="mines"><i>💣</i><b>Мины</b><small>Логическая сетка</small></button>
+      <button class="game" data-game="cases"><i>📦</i><b>Кейсы</b><small>Косметические предметы</small></button>
+      <button class="game" data-game="rocket"><i>🚀</i><b>Ракетка</b><small>Реакция и тайминг</small></button>
+      <button class="game" data-game="pickaxe"><i>⛏️</i><b>Кирка</b><small>Добывай ресурсы</small></button>
+    </section>
+    <section class="panel shop">
+      <div><div class="eyebrow">STAR SHOP</div><h2>Магазин ⭐</h2><p>Косметика и оформление профиля</p></div>
+      <button id="shopBtn">Открыть</button>
+    </section>
+    <nav><button class="active">⌂<small>Главная</small></button><button id="profile">♙<small>Профиль</small></button><button id="leaderboard">♛<small>Топ</small></button></nav>
+    <div class="modal hidden" id="modal"><div class="modal-card"><button class="close" id="close">✕</button><div id="modalContent"></div></div></div>
+    <div class="toast" id="toast"></div>
+  </main>
+  <script src="game.js"></script>
+</body></html>
