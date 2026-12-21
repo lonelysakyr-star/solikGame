@@ -6,15 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <meta name="theme-color" content="#080b18">
   <title>Lucky Games</title>
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=10">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
-  <div class="background">
-    <div class="glow glow-one"></div>
-    <div class="glow glow-two"></div>
-    <div class="stars"></div>
-  </div>
 
   <header class="topbar">
     <div class="brand">
@@ -24,15 +19,12 @@
         <div class="brand-subtitle">ТВОЯ ИГРОВАЯ ВСЕЛЕННАЯ</div>
       </div>
     </div>
-    <div class="balance">
-      <span>🪙</span>
-      <span id="coins">500</span>
-    </div>
+    <div class="balance">🪙 <span id="coins">500</span></div>
   </header>
 
   <main>
     <section class="hero">
-      <div class="hero-label"><span class="online-dot"></span> ИГРОВАЯ ЗОНА</div>
+      <div class="hero-label">✦ ИГРОВАЯ ЗОНА</div>
       <h1>Играй. <span>Побеждай.</span></h1>
       <p>Выбирай игру и проверь свою удачу!</p>
       <div class="hero-bottom">
@@ -40,18 +32,14 @@
         <div><strong>∞</strong><small>ВОЗМОЖНОСТЕЙ</small></div>
         <div><strong>500</strong><small>СТАРТОВЫХ МОНЕТ</small></div>
       </div>
-      <div class="hero-symbol">✧</div>
     </section>
 
     <section class="section-heading">
-      <div>
-        <span class="section-kicker">ВЫБИРАЙ СВОЁ</span>
-        <h2>Игры</h2>
-      </div>
+      <div><span class="section-kicker">ВЫБИРАЙ СВОЁ</span><h2>Игры</h2></div>
       <span class="game-count">06 / 06</span>
     </section>
 
-    <section class="games-grid" id="games">
+    <section class="games-grid">
       <button class="game-card purple" data-game="slots">
         <span class="game-icon">🎰</span>
         <span class="game-info"><strong>Слоты</strong><small>Испытай удачу</small></span>
@@ -114,6 +102,6 @@
 
   <div class="toast" id="toast"></div>
 
-  <script src="game.js?v=3"></script>
+  <script src="game.js?v=10" defer></script>
 </body>
 </html>
