@@ -1,266 +1,328 @@
 
-const tg = window.Telegram?.WebApp;
-tg?.ready();
-tg?.expand();
+(() => {
+  "use strict";
 
-let coins = Number(localStorage.getItem("solik_coins") || 500);
-let inventory = JSON.parse(localStorage.getItem("solik_inventory") || "[]");
-let score = Number(localStorage.getItem("solik_score") || 0);
+  const tg = window.Telegram?.WebApp;
+  tg?.ready();
+  tg?.expand();
 
-const $ = id => document.getElementById(id);
-const modal = $("modal");
-const content = $("modalContent");
+  const $ = (selector) => document.querySelector(selector);
 
-function save() {
-    localStorage.setItem("solik_coins", coins);
-    localStorage.setItem("solik_inventory", JSON.stringify(inventory));
-    localStorage.setItem("solik_score", score);
-    $("coins").textContent = coins;
-}
+  const modal = $("#modal");
+  const content = $("#modalContent");
+  const toastBox = $("#toast");
+  const coinsBox = $("#coins");
 
-function show(title, html) {
-    content.innerHTML = `<h2>${title}</h2>${html}`;
+  let coins = Number(localStorage.getItem("lucky_coins") ?? 500);
+  let toastTimer;
+
+  const games = {
+    slots: {
+      title: "🎰 Слоты",
+      description: "Попробуй собрать одинаковые символы. Это бесплатная игра без ставок.",
+      button: "Крутить"
+    },
+    plums: {
+      title: "🍇 Память",
+      description: "Проверь память и найди одинаковые пары.",
+      button: "Начать"
+    },
+    mines: {
+      title: "💎 Кристаллы",
+      description: "Открывай клетки и ищи красивые кристаллы. Здесь нет ставок.",
+      button: "Играть"
+    },
+    cases: {
+      title: "🎁 Кейсы",
+      description: "Открывай бесплатные виртуальные подарки.",
+      button: "Открыть"
+    },
+    rocket: {
+      title: "🚀 Реакция",
+      description: "Проверь свою скорость реакции.",
+      button: "Старт"
+    },
+    pickaxe: {
+      title: "⛏️ Шахта",
+      description: "Добывай виртуальные ресурсы.",
+      button: "Добывать"
+    }
+  };
+
+  function save() {
+    localStorage.setItem("lucky_coins", String(coins));
+    coinsBox.textContent = coins;
+  }
+
+  function toast(message) {
+    toastBox.textContent = message;
+    toastBox.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastBox.classList.remove("show");
+    }, 2200);
+  }
+
+  function openModal(html) {
+    content.innerHTML = html;
     modal.classList.remove("hidden");
-}
+  }
 
-function close() {
+  function closeModal() {
     modal.classList.add("hidden");
-}
+  }
 
-function reward(amount) {
-    coins += amount;
-    score += amount;
-    save();
-    toast(`+${amount} 🪙`);
-}
+  function button(text, action) {
+    return `<button data-action="${action}">${text}</button>`;
+  }
 
-function toast(message) {
-    const el = $("toast");
-    el.textContent = message;
-    el.classList.add("show");
-    setTimeout(() => el.classList.remove("show"), 1800);
-}
+  function openGame(name) {
+    const game = games[name];
+    if (!game) return;
 
-$("close").onclick = close;
+    let extra = "";
 
-modal.addEventListener("click", e => {
-    if (e.target === modal) close();
-});
-
-// СЛОТЫ — бесплатная мини-игра
-function slots() {
-    const symbols = ["🍒", "🍋", "🍇", "⭐", "🍉"];
-    const result = Array.from(
-        {length: 3},
-        () => symbols[Math.floor(Math.random() * symbols.length)]
-    );
-
-    const win = result.every(x => x === result[0]);
-
-    show("🎰 Слоты", `
-        <div style="font-size:45px;text-align:center;padding:20px">
-            ${result.join(" ")}
-        </div>
-        <p style="text-align:center">
-            ${win ? "Отличная комбинация!" : "Попробуй ещё раз!"}
-        </p>
-        <button id="spin">Крутить снова</button>
-    `);
-
-    $("spin").onclick = slots;
-}
-
-// СЛИВЫ — поиск одинаковых символов
-function plums() {
-    const fruits = ["🍒", "🍇", "🍋", "🍉", "🍒", "🍇"];
-    fruits.sort(() => Math.random() - 0.5);
-
-    show("🍒 Сливы", `
-        <p>Найди две одинаковые ягоды!</p>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
-        ${fruits.map((f,i) =>
-            `<button class="fruit" data-index="${i}" data-fruit="${f}">❔</button>`
-        ).join("")}
-        </div>
-    `);
-
-    let selected = [];
-    document.querySelectorAll(".fruit").forEach(btn => {
-        btn.onclick = () => {
-            if (btn.textContent !== "❔" || selected.length >= 2) return;
-            btn.textContent = btn.dataset.fruit;
-            selected.push(btn);
-
-            if (selected.length === 2) {
-                if (selected[0].dataset.fruit === selected[1].dataset.fruit) {
-                    toast("Совпадение!");
-                    score += 10;
-                    localStorage.setItem("solik_score", score);
-                } else {
-                    setTimeout(() => {
-                        selected.forEach(b => b.textContent = "❔");
-                    }, 700);
-                }
-                selected = [];
-            }
-        };
-    });
-}
-
-// МИНЫ — логическая головоломка
-function mines() {
-    const bombs = new Set();
-    while (bombs.size < 5) bombs.add(Math.floor(Math.random() * 25));
-
-    let opened = 0;
-
-    show("💣 Мины", `
-        <p>Открой безопасные клетки. Это бесплатная головоломка.</p>
-        <div id="mineGrid" style="display:grid;grid-template-columns:repeat(5,1fr);gap:5px">
-        ${Array.from({length:25},(_,i) =>
-            `<button class="cell" data-cell="${i}">?</button>`
-        ).join("")}
-        </div>
-    `);
-
-    document.querySelectorAll(".cell").forEach(btn => {
-        btn.onclick = () => {
-            if (btn.disabled) return;
-            btn.disabled = true;
-            const id = Number(btn.dataset.cell);
-
-            if (bombs.has(id)) {
-                btn.textContent = "💣";
-                toast("Раунд окончен! Попробуй снова.");
-            } else {
-                btn.textContent = "💎";
-                opened++;
-                if (opened === 20) toast("Ты нашёл все безопасные клетки!");
-            }
-        };
-    });
-}
-
-// КЕЙСЫ — бесплатные косметические предметы
-function cases() {
-    const prizes = ["🥔 Золотая картошка", "👑 Корона", "💜 Неоновая рамка"];
-
-    show("📦 Бесплатный кейс", `
-        <p>Открой бесплатный кейс и получи предмет!</p>
-        <button id="openCase">Открыть кейс</button>
-    `);
-
-    $("openCase").onclick = () => {
-        const prize = prizes[Math.floor(Math.random() * prizes.length)];
-        if (!inventory.includes(prize)) inventory.push(prize);
-        localStorage.setItem("solik_inventory", JSON.stringify(inventory));
-
-        show("🎁 Твой предмет", `
-            <h3>${prize}</h3>
-            <p>Предмет добавлен в коллекцию!</p>
-            <button id="again">Ещё раз</button>
-        `);
-
-        $("again").onclick = cases;
-    };
-}
-
-// РАКЕТКА — игра на реакцию
-function rocket() {
-    show("🚀 Ракетка", `
-        <p>Нажми кнопку как можно быстрее!</p>
-        <button id="launch">ЗАПУСТИТЬ 🚀</button>
-    `);
-
-    $("launch").onclick = () => {
-        const start = Date.now();
-        show("🚀 Полёт!", `
-            <p>Ракетка летит! Нажми кнопку!</p>
-            <button id="catch">ПОЙМАТЬ</button>
-        `);
-
-        $("catch").onclick = () => {
-            const time = Date.now() - start;
-            show("🏆 Результат", `
-                <h3>${time} мс</h3>
-                <p>${time < 500 ? "Отличная реакция!" : "Попробуй быстрее!"}</p>
-                <button id="retry">Ещё раз</button>
-            `);
-            $("retry").onclick = rocket;
-        };
-    };
-}
-
-// КИРКА — добыча ресурсов
-function pickaxe() {
-    let mined = 0;
-
-    show("⛏️ Шахта", `
-        <p>Нажимай на кирку и добывай ресурсы!</p>
-        <div style="font-size:45px;text-align:center">💎</div>
-        <h3 id="mined">Добыто: 0</h3>
-        <button id="mine">⛏️ Добывать</button>
-    `);
-
-    $("mine").onclick = () => {
-        mined++;
-        $("mined").textContent = `Добыто: ${mined}`;
-        if (mined % 10 === 0) {
-            reward(5);
-            toast("Бонус шахтёра: 5 монет!");
-        }
-    };
-}
-
-const games = {slots, plums, mines, cases, rocket, pickaxe};
-
-document.querySelectorAll(".game").forEach(btn => {
-    btn.addEventListener("click", () => {
-        const game = games[btn.dataset.game];
-        if (game) game();
-    });
-});
-
-// БОНУС ДНЯ
-$("daily").onclick = () => {
-    const today = new Date().toDateString();
-
-    if (localStorage.getItem("solik_daily") === today) {
-        toast("Бонус уже получен!");
-        return;
+    if (name === "slots") {
+      extra = `<div id="slotResult" style="font-size:38px;text-align:center;padding:22px">🍒 ⭐ 🍋</div>
+        ${button(game.button, "spin")}`;
+    } else if (name === "plums") {
+      extra = `<div id="memoryBoard" style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:15px"></div>`;
+    } else if (name === "mines") {
+      extra = `<div id="crystalBoard" style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:15px"></div>`;
+    } else if (name === "cases") {
+      extra = `<div id="caseResult" style="font-size:35px;text-align:center;padding:18px">🎁</div>
+        ${button(game.button, "open-case")}`;
+    } else if (name === "rocket") {
+      extra = `<p id="reactionText" style="margin:15px 0">Нажми старт и дождись зелёного сигнала.</p>
+        ${button(game.button, "reaction-start")}`;
+    } else if (name === "pickaxe") {
+      extra = `<div style="font-size:48px;text-align:center;padding:15px">⛏️</div>
+        ${button(game.button, "mine")}`;
     }
 
-    localStorage.setItem("solik_daily", today);
-    reward(50);
-    toast("Бонус дня: 50 монет!");
-};
+    openModal(`<h2>${game.title}</h2><p>${game.description}</p>${extra}`);
+    if (name === "plums") startMemory();
+    if (name === "mines") startCrystals();
+  }
 
-// МАГАЗИН
-$("shopBtn").onclick = () => {
-    show("⭐ Магазин", `
-        <p>Косметические предметы Lucky Games</p>
-        <p>Для покупки за Stars открой чат с ботом и отправь /shop.</p>
-        <button id="closeShop">Понятно</button>
+  function startMemory() {
+    const symbols = ["🍒", "🍇", "🍋", "🍉", "⭐", "💎", "🍀", "🔥"];
+    const deck = [...symbols, ...symbols].sort(() => Math.random() - .5);
+    let first = null;
+    let locked = false;
+    let matched = 0;
+
+    $("#memoryBoard").innerHTML = deck.map((_, i) =>
+      `<button data-memory="${i}" style="height:55px;background:#29233f;border-radius:12px;font-size:23px">❔</button>`
+    ).join("");
+
+    $("#memoryBoard").addEventListener("click", (event) => {
+      const cell = event.target.closest("[data-memory]");
+      if (!cell || locked || cell.dataset.done) return;
+
+      const index = Number(cell.dataset.memory);
+      cell.textContent = deck[index];
+
+      if (first === null) {
+        first = cell;
+        return;
+      }
+
+      const second = cell;
+      locked = true;
+
+      if (first.textContent === second.textContent) {
+        first.dataset.done = "1";
+        second.dataset.done = "1";
+        matched += 2;
+        first = null;
+        locked = false;
+        if (matched === deck.length) toast("Все пары найдены!");
+      } else {
+        const previous = first;
+        first = null;
+        setTimeout(() => {
+          previous.textContent = "❔";
+          second.textContent = "❔";
+          locked = false;
+        }, 650);
+      }
+    });
+  }
+
+  function startCrystals() {
+    const board = $("#crystalBoard");
+    const safe = new Set();
+
+    while (safe.size < 5) safe.add(Math.floor(Math.random() * 16));
+
+    board.innerHTML = Array.from({length: 16}, (_, i) =>
+      `<button data-crystal="${i}" style="height:55px;background:#243752;border-radius:12px;font-size:22px">?</button>`
+    ).join("");
+
+    board.addEventListener("click", (event) => {
+      const cell = event.target.closest("[data-crystal]");
+      if (!cell || cell.dataset.opened) return;
+      cell.dataset.opened = "1";
+      const index = Number(cell.dataset.crystal);
+      cell.textContent = safe.has(index) ? "💎" : "🌫️";
+      cell.style.background = safe.has(index) ? "#275a65" : "#343044";
+    });
+  }
+
+  function spin() {
+    const symbols = ["🍒", "🍇", "🍋", "⭐", "💎"];
+    const result = Array.from({length: 3}, () =>
+      symbols[Math.floor(Math.random() * symbols.length)]
+    );
+    $("#slotResult").textContent = result.join(" ");
+    toast("Комбинация: " + result.join(" "));
+  }
+
+  function openCase() {
+    const gifts = ["🎨", "🪄", "👑", "🧸", "🌈"];
+    $("#caseResult").textContent = gifts[Math.floor(Math.random() * gifts.length)];
+    toast("Ты получил виртуальный подарок!");
+  }
+
+  let reactionTimeout = null;
+  let reactionStarted = false;
+  let reactionReady = false;
+  let reactionStartTime = 0;
+
+  function startReaction() {
+    clearTimeout(reactionTimeout);
+    reactionStarted = true;
+    reactionReady = false;
+
+    const text = $("#reactionText");
+    text.textContent = "Жди зелёный сигнал...";
+
+    reactionTimeout = setTimeout(() => {
+      if (!reactionStarted) return;
+      reactionReady = true;
+      reactionStartTime = performance.now();
+      text.textContent = "🟢 ЖМИ СЕЙЧАС!";
+    }, 1200 + Math.random() * 2500);
+  }
+
+  function reactionClick() {
+    if (!reactionStarted) return;
+    if (!reactionReady) {
+      clearTimeout(reactionTimeout);
+      reactionStarted = false;
+      $("#reactionText").textContent = "Слишком рано! Попробуй ещё раз.";
+      return;
+    }
+
+    const time = Math.round(performance.now() - reactionStartTime);
+    reactionStarted = false;
+    reactionReady = false;
+    $("#reactionText").textContent = `Твоя реакция: ${time} мс`;
+  }
+
+  function mine() {
+    const amount = 5 + Math.floor(Math.random() * 11);
+    coins += amount;
+    save();
+    toast(`Добыто ${amount} бесплатных монет!`);
+  }
+
+  function showProfile() {
+    openModal(`
+      <h2>👤 Аккаунт</h2>
+      <p>Твой баланс: 🪙 ${coins}</p>
+      <p>Играй и собирай бесплатные награды.</p>
     `);
-    $("closeShop").onclick = close;
-};
+  }
 
-// ПРОФИЛЬ
-$("profile").onclick = () => {
-    show("♙ Профиль", `
-        <h3>🪙 Монеты: ${coins}</h3>
-        <h3>🏆 Очки: ${score}</h3>
-        <h3>🎒 Коллекция</h3>
-        <p>${inventory.length ? inventory.join("<br>") : "Пока пусто"}</p>
+  function showLeaderboard() {
+    openModal(`
+      <h2>🏆 Рейтинг</h2>
+      <p>Локальный профиль</p>
+      <p>Твои монеты: 🪙 ${coins}</p>
+      <p>Глобальный рейтинг появится после подключения базы данных.</p>
     `);
-};
+  }
 
-// ТОП
-$("leaderboard").onclick = () => {
-    show("♛ Топ игроков", `
-        <p>Твои очки: ${score}</p>
-        <p>Таблица рекордов появится после подключения общей базы игроков.</p>
+  function showShop() {
+    openModal(`
+      <h2>🛍️ Магазин</h2>
+      <p>Здесь можно приобрести декоративные предметы за Telegram Stars.</p>
+      <p>Покупки не дают игровых преимуществ и не участвуют в ставках.</p>
+      ${button("Перейти в магазин бота", "telegram-shop")}
     `);
-};
+  }
 
-save();
+  document.addEventListener("click", (event) => {
+    const gameButton = event.target.closest("[data-game]");
+    if (gameButton) {
+      openGame(gameButton.dataset.game);
+      return;
+    }
+
+    const actionButton = event.target.closest("[data-action]");
+    if (actionButton) {
+      const action = actionButton.dataset.action;
+
+      if (action === "spin") spin();
+      if (action === "open-case") openCase();
+      if (action === "reaction-start") startReaction();
+      if (action === "mine") mine();
+      if (action === "reaction-start") {
+        actionButton.textContent = "Жду...";
+      }
+      if (action === "telegram-shop") {
+        tg?.close();
+        toast("Открой магазин командой /shop в боте");
+      }
+      return;
+    }
+
+    if (event.target.closest("#daily")) {
+      const today = new Date().toISOString().slice(0, 10);
+      if (localStorage.getItem("lucky_daily") === today) {
+        toast("Бонус уже получен сегодня!");
+      } else {
+        coins += 50;
+        localStorage.setItem("lucky_daily", today);
+        save();
+        toast("Получено 50 бесплатных монет!");
+      }
+      return;
+    }
+
+    if (event.target.closest("#profile")) {
+      showProfile();
+      return;
+    }
+
+    if (event.target.closest("#leaderboard")) {
+      showLeaderboard();
+      return;
+    }
+
+    if (event.target.closest("#shopBtn")) {
+      showShop();
+      return;
+    }
+
+    if (event.target.closest("#home")) {
+      closeModal();
+      return;
+    }
+
+    if (event.target.closest("#close")) {
+      closeModal();
+    }
+  });
+
+  // Отдельная обработка нажатия в игре на реакцию
+  document.addEventListener("click", (event) => {
+    if (event.target.closest('[data-action="reaction-start"]') && reactionStarted) {
+      if (reactionReady) reactionClick();
+    }
+  });
+
+  save();
+})();
