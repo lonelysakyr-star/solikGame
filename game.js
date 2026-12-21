@@ -1,100 +1,131 @@
 
 (() => {
+  "use strict";
+
+  const $ = id => document.getElementById(id);
+
+  const modal = $("modal");
+  const content = $("modalContent");
+
+  if (!modal || !content) {
+    alert("Ошибка: не найдены элементы приложения. Проверь index.html");
+    return;
+  }
+
   const tg = window.Telegram?.WebApp;
   tg?.ready();
   tg?.expand();
 
-  const $ = id => document.getElementById(id);
-  const modal = $("modal");
-  const content = $("modalContent");
-
-  let coins = Number(localStorage.getItem("lucky_coins") || 500);
+  let coins = Number(localStorage.getItem("lucky_coins")) || 500;
+  let reactionTimer = null;
+  let reactionReady = false;
+  let reactionStarted = false;
+  let reactionTime = 0;
 
   function updateCoins() {
-    $("coins").textContent = coins;
+    const el = $("coins");
+    if (el) el.textContent = coins;
     localStorage.setItem("lucky_coins", coins);
   }
 
-  function open(title, html) {
-    content.innerHTML = `<h2>${title}</h2>${html}`;
-    modal.classList.remove("hidden");
-  }
-
-  function close() {
-    modal.classList.add("hidden");
-  }
-
-  function message(text) {
+  function notify(text) {
     const toast = $("toast");
+    if (!toast) return;
     toast.textContent = text;
     toast.classList.add("show");
     setTimeout(() => toast.classList.remove("show"), 2200);
   }
 
-  // Открытие игр
-  document.querySelectorAll("[data-game]").forEach(card => {
-    card.addEventListener("click", () => {
-      const game = card.dataset.game;
+  function open(title, html) {
+    content.innerHTML = `
+      <h2>${title}</h2>
+      <div style="margin-top:18px">${html}</div>
+    `;
+    modal.classList.remove("hidden");
+  }
 
-      const games = {
-        slots: ["🎰 Слоты", `<div class="game-result" id="result">🍒 ⭐ 🍋</div><button id="spin">Крутить</button>`],
-        plums: ["🍇 Память", `<p>Найди одинаковые пары!</p><div id="memory" class="games-grid"></div>`],
-        mines: ["💎 Кристаллы", `<p>Открывай клетки и ищи кристаллы!</p><div id="board" class="games-grid"></div>`],
-        cases: ["🎁 Кейсы", `<div class="game-result" id="gift">🎁</div><button id="case">Открыть подарок</button>`],
-        rocket: ["🚀 Реакция", `<p id="reaction">Нажми кнопку, чтобы начать.</p><button id="react">Старт</button>`],
-        pickaxe: ["⛏️ Шахта", `<div class="game-result">⛏️</div><button id="mine">Добывать монеты</button>`]
-      };
+  function close() {
+    modal.classList.add("hidden");
+    clearTimeout(reactionTimer);
+    reactionStarted = false;
+    reactionReady = false;
+  }
 
-      if (!games[game]) return;
-      open(games[game][0], games[game][1]);
+  function gameButton(text, id) {
+    return `<button id="${id}">${text}</button>`;
+  }
 
-      if (game === "plums") startMemory();
-      if (game === "mines") startBoard();
-    });
-  });
+  function startGame(name) {
+    switch (name) {
+      case "slots":
+        open("🎰 Слоты", `
+          <p>Бесплатная игра с комбинациями!</p>
+          <div id="slotResult" style="font-size:42px;text-align:center;padding:25px">🍒 ⭐ 🍋</div>
+          ${gameButton("Крутить", "spin")}
+        `);
+        break;
 
-  // Слоты
-  document.addEventListener("click", e => {
-    if (e.target.id === "spin") {
-      const symbols = ["🍒", "🍇", "🍋", "⭐", "💎"];
-      $("result").textContent = Array.from({length: 3}, () =>
-        symbols[Math.floor(Math.random() * symbols.length)]
-      ).join(" ");
+      case "plums":
+        open("🍇 Память", `
+          <p>Найди все одинаковые пары!</p>
+          <div id="memoryBoard" class="games-grid" style="margin-top:15px"></div>
+        `);
+        startMemory();
+        break;
+
+      case "mines":
+        open("💎 Кристаллы", `
+          <p>Открывай клетки и находи кристаллы!</p>
+          <div id="crystalBoard" class="games-grid" style="margin-top:15px"></div>
+        `);
+        startCrystals();
+        break;
+
+      case "cases":
+        open("🎁 Кейсы", `
+          <p>Получи случайный виртуальный подарок!</p>
+          <div id="gift" style="font-size:55px;text-align:center;padding:20px">🎁</div>
+          ${gameButton("Открыть подарок", "openCase")}
+        `);
+        break;
+
+      case "rocket":
+        open("🚀 Реакция", `
+          <p id="reactionText">Нажми старт и дождись зелёного сигнала.</p>
+          ${gameButton("Старт", "reaction")}
+        `);
+        break;
+
+      case "pickaxe":
+        open("⛏️ Шахта", `
+          <div style="font-size:55px;text-align:center;padding:20px">⛏️</div>
+          <p>Добывай бесплатные монеты!</p>
+          ${gameButton("Добывать", "mine")}
+        `);
+        break;
+
+      default:
+        notify("Игра не найдена");
     }
+  }
 
-    if (e.target.id === "case") {
-      $("gift").textContent = ["👑", "🎨", "🌈", "🧸", "🪄"][Math.floor(Math.random() * 5)];
-      message("Подарок открыт!");
-    }
-
-    if (e.target.id === "mine") {
-      const reward = Math.floor(Math.random() * 11) + 5;
-      coins += reward;
-      updateCoins();
-      message(`Ты добыл ${reward} монет!`);
-    }
-
-    if (e.target.id === "close") close();
-    if (e.target === modal) close();
-  });
-
-  // Память
   function startMemory() {
     const symbols = ["🍒","🍇","🍋","🍉","⭐","💎","🍀","🔥"];
-    const deck = [...symbols, ...symbols].sort(() => Math.random() - .5);
+    const deck = [...symbols, ...symbols].sort(() => Math.random() - 0.5);
     let first = null;
     let locked = false;
     let found = 0;
 
-    $("memory").innerHTML = deck.map((_, i) =>
-      `<button data-pair="${i}" style="height:55px;background:#29233f;border-radius:12px">❔</button>`
+    $("memoryBoard").innerHTML = deck.map((_, i) =>
+      `<button data-memory="${i}" style="height:55px;border-radius:12px;background:#29233f;font-size:23px">❔</button>`
     ).join("");
 
-    $("memory").addEventListener("click", e => {
-      const cell = e.target.closest("[data-pair]");
-      if (!cell || locked || cell.dataset.found) return;
+    $("memoryBoard").addEventListener("click", e => {
+      const cell = e.target.closest("[data-memory]");
+      if (!cell || locked || cell.dataset.done) return;
 
-      cell.textContent = deck[Number(cell.dataset.pair)];
+      const index = Number(cell.dataset.memory);
+      cell.textContent = deck[index];
 
       if (!first) {
         first = cell;
@@ -105,12 +136,12 @@
       locked = true;
 
       if (first.textContent === second.textContent) {
-        first.dataset.found = "1";
-        second.dataset.found = "1";
-        found += 2;
+        first.dataset.done = "1";
+        second.dataset.done = "1";
         first = null;
         locked = false;
-        if (found === 16) message("Все пары найдены!");
+        found += 2;
+        if (found === 16) notify("Все пары найдены!");
       } else {
         const previous = first;
         first = null;
@@ -123,91 +154,142 @@
     });
   }
 
-  // Кристаллы
-  function startBoard() {
+  function startCrystals() {
     const safe = new Set();
-    while (safe.size < 5) safe.add(Math.floor(Math.random() * 16));
+    while (safe.size < 5) {
+      safe.add(Math.floor(Math.random() * 16));
+    }
 
-    $("board").innerHTML = Array.from({length: 16}, (_, i) =>
-      `<button data-cell="${i}" style="height:55px;background:#243752;border-radius:12px">?</button>`
+    $("crystalBoard").innerHTML = Array.from({length:16}, (_, i) =>
+      `<button data-crystal="${i}" style="height:55px;border-radius:12px;background:#243752;font-size:22px">?</button>`
     ).join("");
 
-    $("board").addEventListener("click", e => {
-      const cell = e.target.closest("[data-cell]");
+    $("crystalBoard").addEventListener("click", e => {
+      const cell = e.target.closest("[data-crystal]");
       if (!cell || cell.dataset.open) return;
+
       cell.dataset.open = "1";
-      cell.textContent = safe.has(Number(cell.dataset.cell)) ? "💎" : "🌫️";
+      cell.textContent = safe.has(Number(cell.dataset.crystal)) ? "💎" : "🌫️";
     });
   }
 
-  // Реакция
-  let timer;
-  let ready = false;
-  let started = false;
-  let startTime = 0;
+  function startReaction() {
+    clearTimeout(reactionTimer);
+    reactionStarted = true;
+    reactionReady = false;
 
-  document.addEventListener("click", e => {
-    if (e.target.id === "react") {
-      clearTimeout(timer);
-      ready = false;
-      started = true;
-      $("reaction").textContent = "Жди зелёного сигнала...";
-      e.target.textContent = "Жди...";
+    $("reactionText").textContent = "Жди зелёного сигнала...";
 
-      timer = setTimeout(() => {
-        if (!started) return;
-        ready = true;
-        startTime = performance.now();
-        $("reaction").textContent = "🟢 ЖМИ!";
-        e.target.textContent = "Нажми!";
-      }, 1500 + Math.random() * 2500);
-    }
-  });
+    reactionTimer = setTimeout(() => {
+      if (!reactionStarted) return;
+      reactionReady = true;
+      reactionTime = performance.now();
+      $("reactionText").textContent = "🟢 НАЖМИ!";
+    }, 1500 + Math.random() * 2500);
+  }
 
-  document.addEventListener("click", e => {
-    if (e.target.id !== "react" || !started) return;
+  function handleReaction() {
+    if (!reactionStarted) return;
 
-    if (!ready) {
-      clearTimeout(timer);
-      started = false;
-      $("reaction").textContent = "Рано! Попробуй ещё раз.";
+    if (!reactionReady) {
+      clearTimeout(reactionTimer);
+      reactionStarted = false;
+      $("reactionText").textContent = "Рано! Попробуй ещё раз.";
       return;
     }
 
-    $("reaction").textContent =
-      `Твоя реакция: ${Math.round(performance.now() - startTime)} мс`;
-    started = false;
-    ready = false;
-  });
+    const result = Math.round(performance.now() - reactionTime);
+    reactionStarted = false;
+    reactionReady = false;
+    $("reactionText").textContent = `Твоя реакция: ${result} мс`;
+  }
 
-  // Навигация
-  $("profile").addEventListener("click", () => {
-    open("👤 Аккаунт", `<p>Твой баланс: 🪙 ${coins}</p>`);
-  });
-
-  $("leaderboard").addEventListener("click", () => {
-    open("🏆 Рейтинг", `<p>Твои монеты: ${coins}</p><p>Глобальный рейтинг появится позже.</p>`);
-  });
-
-  $("shopBtn").addEventListener("click", () => {
-    open("🛍️ Магазин", `<p>Декоративные предметы за Telegram Stars можно приобрести через команду /shop в боте.</p>`);
-  });
-
-  $("home").addEventListener("click", close);
-
-  // Ежедневный бонус
-  $("daily").addEventListener("click", () => {
-    const today = new Date().toLocaleDateString();
-    if (localStorage.getItem("lucky_daily") === today) {
-      message("Бонус уже получен!");
+  // Все нажатия обрабатываются здесь
+  document.addEventListener("click", e => {
+    const game = e.target.closest("[data-game]");
+    if (game) {
+      startGame(game.dataset.game);
       return;
     }
 
-    coins += 50;
-    localStorage.setItem("lucky_daily", today);
-    updateCoins();
-    message("Получено 50 монет!");
+    const target = e.target.closest("button");
+    if (!target) return;
+
+    switch (target.id) {
+      case "close":
+        close();
+        break;
+
+      case "home":
+        close();
+        break;
+
+      case "profile":
+        open("👤 Аккаунт", `
+          <p>Твой баланс: 🪙 ${coins}</p>
+          <p>Добро пожаловать в Lucky Games!</p>
+        `);
+        break;
+
+      case "leaderboard":
+        open("🏆 Рейтинг", `
+          <p>Твои монеты: ${coins}</p>
+          <p>Глобальный рейтинг появится позже.</p>
+        `);
+        break;
+
+      case "shopBtn":
+        open("🛍️ Магазин", `
+          <p>Декоративные предметы за Telegram Stars.</p>
+          <p>Команда магазина в боте: /shop</p>
+        `);
+        break;
+
+      case "daily": {
+        const today = new Date().toLocaleDateString();
+        if (localStorage.getItem("lucky_daily") === today) {
+          notify("Бонус уже получен!");
+        } else {
+          coins += 50;
+          localStorage.setItem("lucky_daily", today);
+          updateCoins();
+          notify("Получено 50 монет!");
+        }
+        break;
+      }
+
+      case "spin": {
+        const symbols = ["🍒","🍇","🍋","⭐","💎"];
+        $("slotResult").textContent = Array.from({length:3}, () =>
+          symbols[Math.floor(Math.random() * symbols.length)]
+        ).join(" ");
+        break;
+      }
+
+      case "openCase":
+        $("gift").textContent = ["👑","🎨","🌈","🧸","🪄"][Math.floor(Math.random() * 5)];
+        notify("Подарок открыт!");
+        break;
+
+      case "mine": {
+        const reward = 5 + Math.floor(Math.random() * 11);
+        coins += reward;
+        updateCoins();
+        notify(`Добыто ${reward} монет!`);
+        break;
+      }
+
+      case "reaction":
+        if (!reactionStarted) startReaction();
+        else handleReaction();
+        break;
+    }
+  });
+
+  modal.addEventListener("click", e => {
+    if (e.target === modal) close();
   });
 
   updateCoins();
+  console.log("Lucky Games запущен!");
 })();
