@@ -1,38 +1,122 @@
-<!doctype html>
+
+<!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#090b14">
   <title>Lucky Games</title>
   <link rel="stylesheet" href="style.css">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
   <main class="app">
-    <header>
-      <div><div class="eyebrow">WELCOME TO</div><h1>LUCKY <span>GAMES</span></h1></div>
-      <div class="avatar">🎮</div>
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">L</div>
+        <div>
+          <h1>Lucky Games</h1>
+          <p>ТВОЯ ИГРОВАЯ ВСЕЛЕННАЯ</p>
+        </div>
+      </div>
+      <div class="balance">🪙 <span id="coins">500</span></div>
     </header>
-    <section class="wallet panel">
-      <div><div class="muted">ТВОЙ БАЛАНС</div><div class="balance">🪙 <b id="coins">500</b></div></div>
-      <button class="small" id="daily">🎁 Бонус дня</button>
+
+    <section class="welcome">
+      <p class="eyebrow">ДОБРО ПОЖАЛОВАТЬ</p>
+      <h2>Играй. Открывай.<br><span>Побеждай.</span></h2>
+      <p>Выбирай игру и получай удовольствие!</p>
     </section>
-    <section class="section-head"><h2>Игры</h2><span>6 развлечений</span></section>
-    <section class="games">
-      <button class="game" data-game="slots"><i>🎰</i><b>Слоты</b><small>Собери комбинацию</small></button>
-      <button class="game" data-game="plums"><i>🍒</i><b>Сливы</b><small>Поймай совпадение</small></button>
-      <button class="game" data-game="mines"><i>💣</i><b>Мины</b><small>Логическая сетка</small></button>
-      <button class="game" data-game="cases"><i>📦</i><b>Кейсы</b><small>Косметические предметы</small></button>
-      <button class="game" data-game="rocket"><i>🚀</i><b>Ракетка</b><small>Реакция и тайминг</small></button>
-      <button class="game" data-game="pickaxe"><i>⛏️</i><b>Кирка</b><small>Добывай ресурсы</small></button>
+
+    <section class="daily-card">
+      <div>
+        <p class="eyebrow">ЕЖЕДНЕВНАЯ НАГРАДА</p>
+        <h3>Твой бонус ждёт!</h3>
+        <p>Забирай 50 бесплатных монет</p>
+      </div>
+      <button id="daily">Забрать</button>
     </section>
-    <section class="panel shop">
-      <div><div class="eyebrow">STAR SHOP</div><h2>Магазин ⭐</h2><p>Косметика и оформление профиля</p></div>
-      <button id="shopBtn">Открыть</button>
+
+    <section class="section">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">КОЛЛЕКЦИЯ</p>
+          <h2>Игры</h2>
+        </div>
+        <span>06 ИГР</span>
+      </div>
+
+      <div class="games-grid">
+        <button class="game-card purple" data-game="slots">
+          <span class="game-icon">🎰</span>
+          <strong>Слоты</strong>
+          <small>Игровые комбинации</small>
+          <span class="arrow">↗</span>
+        </button>
+
+        <button class="game-card pink" data-game="plums">
+          <span class="game-icon">🍇</span>
+          <strong>Память</strong>
+          <small>Найди пары</small>
+          <span class="arrow">↗</span>
+        </button>
+
+        <button class="game-card blue" data-game="mines">
+          <span class="game-icon">💎</span>
+          <strong>Кристаллы</strong>
+          <small>Логическая игра</small>
+          <span class="arrow">↗</span>
+        </button>
+
+        <button class="game-card orange" data-game="cases">
+          <span class="game-icon">🎁</span>
+          <strong>Кейсы</strong>
+          <small>Открывай подарки</small>
+          <span class="arrow">↗</span>
+        </button>
+
+        <button class="game-card green" data-game="rocket">
+          <span class="game-icon">🚀</span>
+          <strong>Реакция</strong>
+          <small>Проверь скорость</small>
+          <span class="arrow">↗</span>
+        </button>
+
+        <button class="game-card cyan" data-game="pickaxe">
+          <span class="game-icon">⛏️</span>
+          <strong>Шахта</strong>
+          <small>Собирай ресурсы</small>
+          <span class="arrow">↗</span>
+        </button>
+      </div>
     </section>
-    <nav><button class="active">⌂<small>Главная</small></button><button id="profile">♙<small>Профиль</small></button><button id="leaderboard">♛<small>Топ</small></button></nav>
-    <div class="modal hidden" id="modal"><div class="modal-card"><button class="close" id="close">✕</button><div id="modalContent"></div></div></div>
+
+    <nav class="bottom-nav">
+      <button class="nav-item active" id="home">
+        <span>⌂</span>Главная
+      </button>
+      <button class="nav-item" id="leaderboard">
+        <span>🏆</span>Рейтинг
+      </button>
+      <button class="nav-item" id="shopBtn">
+        <span>🛍️</span>Магазин
+      </button>
+      <button class="nav-item" id="profile">
+        <span>👤</span>Аккаунт
+      </button>
+    </nav>
+
+    <div class="modal hidden" id="modal">
+      <div class="modal-card">
+        <button class="close" id="close">✕</button>
+        <div id="modalContent"></div>
+      </div>
+    </div>
+
     <div class="toast" id="toast"></div>
   </main>
+
   <script src="game.js"></script>
-</body></html>
+</body>
+</html>
+
