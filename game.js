@@ -130,7 +130,7 @@
 
   function updateCoins() {
     const el = $("coins");
-    if (el) el.textContent = coins;
+    if (el) el.textContent = coins.toLocaleString("ru-RU");
     save();
   }
 
@@ -251,7 +251,7 @@
       <p id="memoryScore">Найдено: 0 / 6</p>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">
         ${memory.map((_, i) => `
-          <button data-memory="${i}" style="height:65px;font-size:23px;background:#292346">?</button>
+          <button data-memory="${i}" style="height:65px;font-size:23px">?</button>
         `).join("")}
       </div>
     `);
@@ -321,7 +321,6 @@
           clearInterval(timer);
           timer = null;
           label.textContent = "Можно играть!";
-
           setTimeout(() => {
             if (currentGame === "💎 Кристаллы") crystalGame();
           }, 500);
@@ -329,7 +328,6 @@
           label.textContent = formatTime(left);
         }
       }, 500);
-
       return;
     }
 
@@ -343,7 +341,7 @@
       <p id="gemScore">Найдено: 0 / 5</p>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">
         ${Array.from({ length: 16 }, (_, i) => `
-          <button data-gem="${i}" style="height:60px;background:#15344a;font-size:23px">?</button>
+          <button data-gem="${i}" style="height:60px;font-size:23px">?</button>
         `).join("")}
       </div>
     `);
@@ -382,7 +380,6 @@
 
       crystalCooldownUntil = Date.now() + 5 * 60 * 1000;
       save();
-
       toast("Неверно! Игра закрывается на 5 минут.");
 
       timer = setTimeout(() => {
@@ -391,56 +388,56 @@
     }
   }
 
-  // КЕЙСЫ
+  // СТИЛИ КЕЙСОВ И ИНВЕНТАРЯ
   function injectCaseStyles() {
     if ($("luckyCaseStyles")) return;
 
     const style = document.createElement("style");
     style.id = "luckyCaseStyles";
-
     style.textContent = `
-      .lc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:12px 0}
-      .lc-card{border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:12px 8px;background:rgba(255,255,255,.055);color:inherit;text-align:center;min-width:0}
+      .lc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}
+      .lc-card{border:1px solid rgba(255,255,255,.13);border-radius:15px;padding:13px 8px;background:#111;color:#fff;text-align:center;min-width:0;transition:transform .2s ease,background .2s ease}
+      .lc-card:active{transform:scale(.96)}
       .lc-card:disabled{opacity:.45}
       .lc-card .lc-icon{font-size:32px;display:block;margin-bottom:5px}
       .lc-card b{display:block;font-size:14px}
       .lc-card small{display:block;opacity:.72;margin-top:4px;font-size:11px}
       .lc-row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-      .lc-secondary{margin:5px 0;padding:9px 12px;border-radius:10px}
+      .lc-secondary{margin:5px 0;padding:10px 12px;border-radius:10px;background:#080808;color:white;border:1px solid #333}
       .lc-muted{opacity:.72;font-size:12px}
-      .lc-item{display:flex;align-items:center;gap:9px;padding:10px;border-radius:12px;background:rgba(255,255,255,.055);margin:7px 0}
+      .lc-item{display:flex;align-items:center;gap:9px;padding:11px;border-radius:12px;background:rgba(255,255,255,.06);margin:8px 0}
       .lc-item-icon{font-size:30px;width:38px;text-align:center}
       .lc-item-info{flex:1;min-width:0}
       .lc-item-info b{display:block;font-size:13px}
       .lc-item-info small{opacity:.7;font-size:11px}
-      .lc-sell{padding:8px 10px;white-space:nowrap}
+      .lc-sell{padding:9px 11px;white-space:nowrap;background:#080808;color:#fff;border:1px solid #444;border-radius:9px}
       .lc-stage{overflow:hidden;position:relative;border-radius:15px;padding:15px 0;margin:12px 0;background:rgba(0,0,0,.18);min-height:104px}
-      .lc-chest{font-size:76px;text-align:center;transition:transform .65s ease,opacity .65s ease;line-height:1.2}
+      .lc-chest{font-size:76px;text-align:center;transition:transform .8s cubic-bezier(.2,.8,.2,1),opacity .8s ease;line-height:1.2}
       .lc-chest.fly{transform:translateY(-150px) scale(.55) rotate(-12deg);opacity:0}
-      .lc-ribbon-wrap{overflow:hidden;position:relative;margin:10px 0;border-radius:12px;opacity:0;transform:translateY(45px);transition:opacity .5s ease,transform .5s ease}
+      .lc-ribbon-wrap{overflow:hidden;position:relative;margin:10px 0;border-radius:12px;opacity:0;transform:translateY(35px);transition:opacity .7s ease,transform .7s ease}
       .lc-ribbon-wrap.show{opacity:1;transform:translateY(0)}
       .lc-ribbon{display:flex;gap:7px;width:max-content;transform:translateX(0);will-change:transform;padding:10px 0}
-      .lc-ribbon.spinning{transition:transform 5.2s cubic-bezier(.08,.72,.12,1)}
+      .lc-ribbon.spinning{transition:transform 5.5s cubic-bezier(.08,.72,.12,1)}
       .lc-prize-card{width:72px;height:76px;flex:0 0 72px;border-radius:11px;background:rgba(255,255,255,.09);display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.1)}
       .lc-prize-card span{font-size:27px}
       .lc-prize-card small{font-size:9px;opacity:.8;max-width:68px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .lc-pointer{height:0;width:0;margin:auto;border-left:9px solid transparent;border-right:9px solid transparent;border-top:12px solid #f5c451;position:relative;z-index:2}
       .lc-win{display:none;text-align:center;padding:12px;border-radius:14px;background:rgba(255,210,90,.1);border:1px solid rgba(255,210,90,.3)}
-      .lc-win.show{display:block;animation:lcPop .45s ease}
+      .lc-win.show{display:block;animation:lcPop .55s ease}
       .lc-win .lc-win-icon{font-size:58px}
       @keyframes lcPop{0%{transform:scale(.7);opacity:0}100%{transform:scale(1);opacity:1}}
       .lc-result-note{text-align:center;min-height:20px;font-size:13px;opacity:.8}
       .lc-tabs{display:flex;gap:7px;margin:10px 0}
-      .lc-tabs button{flex:1;padding:9px 5px}
+      .lc-tabs button{flex:1;padding:10px 5px}
+      .lc-empty{text-align:center;padding:28px 10px;opacity:.8}
       @media(max-width:360px){.lc-grid{gap:6px}.lc-card{padding:10px 5px}}
     `;
-
     document.head.appendChild(style);
   }
 
+  // КЕЙСЫ
   function caseGame() {
     injectCaseStyles();
-
     const dailyUsed = localStorage.getItem(STORE.caseDaily) === new Date().toDateString();
 
     open("🎁 Кейсы", `
@@ -480,9 +477,25 @@
     `;
   }
 
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, char => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    })[char]);
+  }
+
   function inventoryHtml() {
     if (!inventory.length) {
-      return `<p style="text-align:center;padding:24px 8px">🎒 Инвентарь пока пуст.<br><small class="lc-muted">Открой первый кейс!</small></p>`;
+      return `
+        <div class="lc-empty">
+          <div style="font-size:55px">🎒</div>
+          <h3>Пока пусто</h3>
+          <p class="lc-muted">Открой кейс и получи свой первый подарок!</p>
+        </div>
+      `;
     }
 
     const total = inventory.reduce((sum, item) => sum + (Number(item.value) || 0), 0);
@@ -499,21 +512,11 @@
             <b>${escapeHtml(item.name || "Подарок")}</b>
             <small>${escapeHtml(item.rarity || "Обычный")} · ${Number(item.value || 0).toLocaleString("ru-RU")} монет</small>
           </div>
-          <button class="lc-sell" data-sell="${escapeHtml(item.uid)}">Продать</button>
+          <button class="lc-sell" data-sell="${escapeHtml(item.uid || "")}">Продать</button>
         </div>
       `).join("")}
       <p class="lc-muted">Продажа удаляет предмет из инвентаря и начисляет его стоимость.</p>
     `;
-  }
-
-  function escapeHtml(value) {
-    return String(value).replace(/[&<>"']/g, char => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;"
-    })[char]);
   }
 
   function showCasePage(page) {
@@ -526,6 +529,18 @@
       const used = localStorage.getItem(STORE.caseDaily) === new Date().toDateString();
       target.innerHTML = caseShopHtml(used);
     }
+  }
+
+  // ОТДЕЛЬНЫЙ ЭКРАН ИНВЕНТАРЯ
+  function inventoryPage() {
+    injectCaseStyles();
+
+    open("🎒 Инвентарь", `
+      <div id="standaloneInventory">${inventoryHtml()}</div>
+      <button class="lc-secondary" style="width:100%;margin-top:12px" data-open-cases>
+        🎁 ОТКРЫТЬ КЕЙСЫ
+      </button>
+    `);
   }
 
   function choosePrize(caseData) {
@@ -635,8 +650,8 @@
           });
         }
 
-        timer = setTimeout(() => finishCase(prize), 5500);
-      }, 550);
+        timer = setTimeout(() => finishCase(prize), 5700);
+      }, 650);
     }, 650);
   }
 
@@ -651,9 +666,7 @@
 
     save();
 
-    const win = $("caseWin");
     const label = $("caseAnimationText");
-
     if (label) {
       label.textContent = prize.nft
         ? "✨ НЕВЕРОЯТНО! NFT!"
@@ -668,6 +681,7 @@
         `${prize.rarity} · стоимость при продаже: ${prize.value.toLocaleString("ru-RU")} 🪙`;
     }
 
+    const win = $("caseWin");
     if (win) win.classList.add("show");
 
     caseBusy = false;
@@ -683,9 +697,16 @@
 
     inventory.splice(index, 1);
     coins += value;
-
     updateCoins();
-    showCasePage("inventory");
+
+    const standalone = $("standaloneInventory");
+    const casePage = $("casePage");
+
+    if (standalone) {
+      standalone.innerHTML = inventoryHtml();
+    } else if (casePage) {
+      casePage.innerHTML = inventoryHtml();
+    }
 
     toast(`Продано за ${value.toLocaleString("ru-RU")} монет 🪙`);
   }
@@ -696,7 +717,7 @@
 
     open("⚡ Реакция", `
       <p>Нажми, когда кнопка станет зелёной!</p>
-      <button id="reactionButton" style="width:100%;height:140px;background:#a33c55;font-size:20px">ЖДИ...</button>
+      <button id="reactionButton" style="width:100%;height:140px;background:#222;color:white;font-size:20px">ЖДИ...</button>
       <p id="reactionResult" style="text-align:center">Приготовься!</p>
     `);
 
@@ -708,7 +729,7 @@
 
       const button = $("reactionButton");
       if (button) {
-        button.style.background = "#16a86a";
+        button.style.background = "#16834f";
         button.textContent = "ЖМИ!";
       }
     }, 1500 + Math.random() * 3500);
@@ -727,7 +748,6 @@
       timer = setTimeout(() => {
         if (currentGame === "⚡ Реакция") reactionGame();
       }, 1000);
-
       return;
     }
 
@@ -793,7 +813,6 @@
             button.disabled = false;
             button.textContent = "ДОБЫВАТЬ";
           }
-
           clearInterval(timer);
           timer = null;
         }
@@ -840,7 +859,6 @@
           currentButton.disabled = false;
           currentButton.textContent = "ДОБЫВАТЬ";
         }
-
         clearInterval(timer);
         timer = null;
       }
@@ -850,13 +868,8 @@
   function upgrade() {
     const cost = 5000;
 
-    if (coins < cost) {
-      return toast("Для улучшения нужно 5 000 монет!");
-    }
-
-    if (mineCooldownMs() <= 1000) {
-      return toast("Кирка уже достигла максимальной скорости!");
-    }
+    if (coins < cost) return toast("Для улучшения нужно 5 000 монет!");
+    if (mineCooldownMs() <= 1000) return toast("Кирка уже достигла максимальной скорости!");
 
     coins -= cost;
     power++;
@@ -864,7 +877,6 @@
 
     updateCoins();
     mineGame();
-
     toast("Кирка улучшена! Перезарядка уменьшена.");
   }
 
@@ -892,6 +904,19 @@
       <div class="game-stat"><span>Предметов в инвентаре</span><b>${inventory.length}</b></div>
       <p>Продолжай играть и собирай достижения!</p>
     `);
+  }
+
+  // НИЖНЕЕ МЕНЮ
+  function setActiveNav(button) {
+    document.querySelectorAll(".nav-item").forEach(el => {
+      el.classList.remove("active");
+    });
+    if (button) button.classList.add("active");
+  }
+
+  function goHome() {
+    close();
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   // ОБРАБОТЧИКИ НАЖАТИЙ
@@ -935,6 +960,11 @@
       return;
     }
 
+    if (target.closest("[data-open-cases]")) {
+      caseGame();
+      return;
+    }
+
     if (target.closest("#gameAction")) {
       if (currentGame === "🎰 Слоты") spin();
       else if (currentGame === "⛏️ Шахта") dig();
@@ -963,14 +993,15 @@
 
     const nav = target.closest("[data-page]");
     if (nav) {
-      document.querySelectorAll(".nav-item").forEach(el =>
-        el.classList.remove("active")
-      );
+      setActiveNav(nav);
 
-      nav.classList.add("active");
-
-      if (nav.dataset.page === "profile") profile();
-      else close();
+      if (nav.dataset.page === "profile") {
+        profile();
+      } else if (nav.dataset.page === "inventory") {
+        inventoryPage();
+      } else if (nav.dataset.page === "home") {
+        goHome();
+      }
     }
   });
 
