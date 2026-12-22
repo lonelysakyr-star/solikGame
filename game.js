@@ -15,6 +15,8 @@
   tg?.ready();
   tg?.expand();
 
+  const API = "/api/gifts";
+
   const STORE = {
     coins: "lucky_coins",
     power: "mine_power",
@@ -28,18 +30,36 @@
   let coins = Number(localStorage.getItem(STORE.coins));
   if (!Number.isFinite(coins) || coins < 0) coins = 500;
 
-  let power = Math.max(1, Number(localStorage.getItem(STORE.power)) || 1);
-  let mineLevel = Math.max(0, Number(localStorage.getItem(STORE.mineLevel)) || 0);
-  let mineReadyAt = Math.max(0, Number(localStorage.getItem(STORE.mineReadyAt)) || 0);
-  let crystalCooldownUntil = Math.max(0, Number(localStorage.getItem(STORE.crystalCooldown)) || 0);
+  let mineLevel = Math.max(
+    0,
+    Math.min(149, Number(localStorage.getItem(STORE.mineLevel)) || 0)
+  );
+
+  let power = mineLevel + 1;
+  let mineReadyAt = Math.max(
+    0,
+    Number(localStorage.getItem(STORE.mineReadyAt)) || 0
+  );
+
+  let crystalCooldownUntil = Math.max(
+    0,
+    Number(localStorage.getItem(STORE.crystalCooldown)) || 0
+  );
 
   let inventory = [];
+
   try {
-    const parsed = JSON.parse(localStorage.getItem(STORE.inventory) || "[]");
+    const parsed = JSON.parse(
+      localStorage.getItem(STORE.inventory) || "[]"
+    );
     if (Array.isArray(parsed)) inventory = parsed;
   } catch (_) {
     inventory = [];
   }
+
+  let telegramGifts = [];
+  let giftsLoading = true;
+  let giftsError = "";
 
   let currentGame = "";
   let timer = null;
@@ -52,86 +72,283 @@
   let reactionStart = 0;
   let reactionReady = false;
   let caseBusy = false;
-
-  // Выбранные предметы для контракта
   let contractSelection = new Set();
 
   const normalItems = {
-    bear: { id: "bear", name: "Мишка", emoji: "🧸", value: 15, rarity: "Обычный", nft: false },
-    bouquet: { id: "bouquet", name: "Букет", emoji: "💐", value: 25, rarity: "Обычный", nft: false },
-    cake: { id: "cake", name: "Тортик", emoji: "🎂", value: 50, rarity: "Редкий", nft: false },
-    ring: { id: "ring", name: "Кольцо", emoji: "💍", value: 100, rarity: "Эпический", nft: false },
-    star: { id: "star", name: "Звёздный сувенир", emoji: "🌟", value: 75, rarity: "Редкий", nft: false },
-    heart: { id: "heart", name: "Сердечко", emoji: "💝", value: 40, rarity: "Обычный", nft: false },
-    balloon: { id: "balloon", name: "Шарик", emoji: "🎈", value: 20, rarity: "Обычный", nft: false },
-    trophy: { id: "trophy", name: "Кубок", emoji: "🏆", value: 150, rarity: "Эпический", nft: false }
+    bear: {
+      id: "bear",
+      name: "Мишка",
+      emoji: "🧸",
+      value: 15,
+      rarity: "Обычный"
+    },
+    bouquet: {
+      id: "bouquet",
+      name: "Букет",
+      emoji: "💐",
+      value: 25,
+      rarity: "Обычный"
+    },
+    cake: {
+      id: "cake",
+      name: "Тортик",
+      emoji: "🎂",
+      value: 50,
+      rarity: "Редкий"
+    },
+    ring: {
+      id: "ring",
+      name: "Кольцо",
+      emoji: "💍",
+      value: 100,
+      rarity: "Эпический"
+    },
+    star: {
+      id: "star",
+      name: "Звёздный сувенир",
+      emoji: "🌟",
+      value: 75,
+      rarity: "Редкий"
+    },
+    heart: {
+      id: "heart",
+      name: "Сердечко",
+      emoji: "💝",
+      value: 40,
+      rarity: "Обычный"
+    },
+    balloon: {
+      id: "balloon",
+      name: "Шарик",
+      emoji: "🎈",
+      value: 20,
+      rarity: "Обычный"
+    },
+    trophy: {
+      id: "trophy",
+      name: "Кубок",
+      emoji: "🏆",
+      value: 150,
+      rarity: "Эпический"
+    }
   };
-
-  const nftItems = {
-    nft300: { id: "nft300", name: "NFT «Мини-коллекция»", emoji: "🖼️", value: 300, rarity: "NFT", nft: true },
-    nft500: { id: "nft500", name: "NFT «Лунный кот»", emoji: "🐈", value: 500, rarity: "NFT", nft: true },
-    nft1200: { id: "nft1200", name: "NFT «Золотая роза»", emoji: "🌹", value: 1200, rarity: "NFT", nft: true },
-    nft3000: { id: "nft3000", name: "NFT «Космический мишка»", emoji: "🐻‍❄️", value: 3000, rarity: "NFT", nft: true },
-    nft7500: { id: "nft7500", name: "NFT «Королевский кубок»", emoji: "👑", value: 7500, rarity: "NFT", nft: true },
-    nft15000: { id: "nft15000", name: "NFT «Звёздный дракон»", emoji: "🐉", value: 15000, rarity: "NFT", nft: true },
-    nft40000: { id: "nft40000", name: "NFT «Космический феникс»", emoji: "🔥", value: 40000, rarity: "NFT", nft: true },
-    nft80000: { id: "nft80000", name: "NFT «Корона галактики»", emoji: "💎", value: 80000, rarity: "NFT", nft: true },
-    nft150324: { id: "nft150324", name: "NFT «Абсолютная редкость»", emoji: "🌌", value: 150324, rarity: "Легендарный NFT", nft: true }
-  };
-
-  const allItems = { ...normalItems, ...nftItems };
 
   const cases = [
     {
-      id: "daily", name: "Ежедневный", price: 0, emoji: "🎁",
-      note: "Бесплатно · 1 раз в сутки",
-      drops: [["balloon", 2600], ["bear", 2200], ["heart", 1800], ["bouquet", 1500], ["cake", 900], ["star", 700], ["ring", 300]]
+      id: "daily",
+      name: "Ежедневный",
+      price: 0,
+      emoji: "🎁",
+      note: "Бесплатно · раз в сутки",
+      tier: 0
     },
     {
-      id: "starter", name: "Начальный", price: 29, emoji: "📦",
-      note: "Шанс NFT — 1%",
-      drops: [["balloon", 1700], ["bear", 1700], ["heart", 1500], ["bouquet", 1400], ["cake", 1300], ["star", 1200], ["ring", 1100], ["nft300", 100]]
+      id: "starter",
+      name: "Начальный",
+      price: 29,
+      emoji: "📦",
+      note: "Обычные подарки",
+      tier: 0
     },
     {
-      id: "silver", name: "Серебряный", price: 99, emoji: "🥈",
-      note: "Больше редких подарков",
-      drops: [["bear", 1400], ["bouquet", 1300], ["cake", 1300], ["ring", 1100], ["star", 1000], ["trophy", 1000], ["nft300", 1700], ["nft500", 900], ["nft1200", 300]]
+      id: "silver",
+      name: "Серебряный",
+      price: 99,
+      emoji: "🥈",
+      note: "Более ценные подарки",
+      tier: 1
     },
     {
-      id: "gold", name: "Золотой", price: 299, emoji: "🥇",
-      note: "Коллекционные NFT",
-      drops: [["cake", 700], ["ring", 700], ["trophy", 900], ["nft300", 2500], ["nft500", 2200], ["nft1200", 1700], ["nft3000", 1000], ["nft7500", 300]]
+      id: "gold",
+      name: "Золотой",
+      price: 299,
+      emoji: "🥇",
+      note: "Редкие подарки",
+      tier: 2
     },
     {
-      id: "diamond", name: "Алмазный", price: 999, emoji: "💎",
-      note: "Ценные NFT",
-      drops: [["ring", 500], ["trophy", 500], ["nft500", 1500], ["nft1200", 2200], ["nft3000", 2500], ["nft7500", 1700], ["nft15000", 900], ["nft40000", 200]]
+      id: "diamond",
+      name: "Алмазный",
+      price: 999,
+      emoji: "💎",
+      note: "Ценные подарки",
+      tier: 3
     },
     {
-      id: "elite", name: "Элитный", price: 4999, emoji: "🔮",
-      note: "Очень редкие коллекции",
-      drops: [["nft1200", 800], ["nft3000", 1800], ["nft7500", 2600], ["nft15000", 2500], ["nft40000", 1500], ["nft80000", 700], ["nft150324", 100]]
+      id: "elite",
+      name: "Элитный",
+      price: 4999,
+      emoji: "🔮",
+      note: "Особая коллекция",
+      tier: 4
     },
     {
-      id: "legend", name: "Легендарный", price: 9999, emoji: "👑",
-      note: "Шанс на легендарный NFT",
-      drops: [["nft3000", 900], ["nft7500", 1800], ["nft15000", 2600], ["nft40000", 2600], ["nft80000", 1600], ["nft150324", 500]]
+      id: "legend",
+      name: "Легендарный",
+      price: 9999,
+      emoji: "👑",
+      note: "Очень ценные подарки",
+      tier: 5
     },
     {
-      id: "royal", name: "Королевский", price: 25000, emoji: "🏆",
-      note: "Только NFT · главный приз 150 324",
-      drops: [["nft7500", 2200], ["nft15000", 2500], ["nft40000", 2500], ["nft80000", 2000], ["nft150324", 800]]
+      id: "royal",
+      name: "Королевский",
+      price: 25000,
+      emoji: "🏆",
+      note: "Самая дорогая категория",
+      tier: 6
     }
   ];
 
-  // БАЛАНС И СОХРАНЕНИЯ
+  const mineMaterials = [
+    { name: "Дерево", emoji: "🪵", from: 1, to: 25 },
+    { name: "Камень", emoji: "🪨", from: 26, to: 50 },
+    { name: "Медь", emoji: "🟠", from: 51, to: 75 },
+    { name: "Железо", emoji: "⚙️", from: 76, to: 100 },
+    { name: "Алмаз", emoji: "💎", from: 101, to: 125 },
+    { name: "Незерит", emoji: "🔥", from: 126, to: 150 }
+  ];
+
+  const allItems = { ...normalItems };
+
+  function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    })[char]);
+  }
+
+  function safeImageUrl(url) {
+    if (!url) return "";
+    try {
+      const parsed = new URL(url, location.origin);
+      if (
+        parsed.origin !== location.origin &&
+        parsed.protocol !== "https:"
+      ) return "";
+      return parsed.href;
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function imageHtml(url, emoji, className = "gift-image") {
+    const safe = safeImageUrl(url);
+    if (!safe) {
+      return `<span class="${className}">${escapeHtml(emoji || "🎁")}</span>`;
+    }
+
+    return `
+      <img
+        class="${className}"
+        src="${escapeHtml(safe)}"
+        alt=""
+        loading="lazy"
+        onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'🎁',className:'${className}'}))"
+      >
+    `;
+  }
+
+  function giftFromApi(raw) {
+    const id = String(raw.id || "");
+    const stars = Math.max(0, Number(raw.stars) || 0);
+    const emoji = raw.emoji || "🎁";
+
+    return {
+      id: "telegram_" + id,
+      telegramId: id,
+      name: raw.name || "Подарок Telegram",
+      emoji,
+      value: Math.max(1, Number(raw.coins) || stars || 1),
+      stars,
+      rarity: "Подарок Telegram",
+      telegramGift: true,
+      stickerUrl: safeImageUrl(raw.sticker_url),
+      stickerType: raw.sticker_type || "static",
+      upgradeStars: raw.upgrade_stars ?? null,
+      totalCount: raw.total_count ?? null,
+      remainingCount: raw.remaining_count ?? null
+    };
+  }
+
+  async function loadTelegramGifts() {
+    giftsLoading = true;
+    giftsError = "";
+
+    try {
+      const response = await fetch(API, {
+        method: "GET",
+        cache: "no-store",
+        headers: { Accept: "application/json" }
+      });
+
+      if (!response.ok) {
+        throw new Error("Ошибка сервера: " + response.status);
+      }
+
+      const data = await response.json();
+
+      if (!data || !Array.isArray(data.gifts)) {
+        throw new Error("Сервер вернул неправильный каталог.");
+      }
+
+      telegramGifts = data.gifts
+        .map(giftFromApi)
+        .filter(gift => gift.telegramId);
+
+      if (!telegramGifts.length) {
+        throw new Error("Каталог подарков пуст.");
+      }
+
+      giftsLoading = false;
+      renderInventoryViews();
+
+      if (currentGame === "🎁 Кейсы") {
+        const page = $("casePage");
+        if (page && page.dataset.page === "shop") {
+          page.innerHTML = caseShopHtml();
+        }
+      }
+
+      console.log("Lucky Games: загружено подарков Telegram:", telegramGifts.length);
+    } catch (error) {
+      giftsLoading = false;
+      giftsError = error.message || "Не удалось загрузить подарки.";
+      console.error("Ошибка каталога Telegram:", error);
+
+      renderInventoryViews();
+    }
+  }
+
+  function getItem(itemId) {
+    if (allItems[itemId]) return allItems[itemId];
+
+    const gift = telegramGifts.find(item => item.id === itemId);
+    if (gift) return gift;
+
+    return null;
+  }
+
+  function itemVisual(item, className = "lc-item-icon") {
+    if (item?.telegramGift && item.stickerUrl) {
+      return imageHtml(item.stickerUrl, item.emoji, className);
+    }
+
+    return `<span class="${className}">${escapeHtml(item?.emoji || "🎁")}</span>`;
+  }
 
   function save() {
     localStorage.setItem(STORE.coins, String(coins));
     localStorage.setItem(STORE.power, String(power));
     localStorage.setItem(STORE.mineLevel, String(mineLevel));
     localStorage.setItem(STORE.mineReadyAt, String(mineReadyAt));
-    localStorage.setItem(STORE.crystalCooldown, String(crystalCooldownUntil));
+    localStorage.setItem(
+      STORE.crystalCooldown,
+      String(crystalCooldownUntil)
+    );
     localStorage.setItem(STORE.inventory, JSON.stringify(inventory));
   }
 
@@ -143,45 +360,31 @@
 
   function updateCoins() {
     coins = Math.max(0, Math.floor(Number(coins) || 0));
-    localStorage.setItem(STORE.coins, String(coins));
-    renderCoins();
     save();
+    renderCoins();
   }
-
-  // Синхронизация при изменении баланса в другой вкладке
-  window.addEventListener("storage", event => {
-    if (event.key === STORE.coins) {
-      const value = Number(event.newValue);
-      if (Number.isFinite(value) && value >= 0) {
-        coins = value;
-        renderCoins();
-      }
-    }
-
-    if (event.key === STORE.inventory) {
-      try {
-        const value = JSON.parse(event.newValue || "[]");
-        if (Array.isArray(value)) {
-          inventory = value;
-          renderInventoryViews();
-        }
-      } catch (_) {}
-    }
-  });
 
   function toast(message) {
     const el = $("toast");
-    if (!el) return;
+    if (!el) {
+      console.log(message);
+      return;
+    }
+
     el.textContent = message;
     el.classList.add("show");
+
     clearTimeout(toast.timeout);
-    toast.timeout = setTimeout(() => el.classList.remove("show"), 2200);
+
+    toast.timeout = setTimeout(() => {
+      el.classList.remove("show");
+    }, 2200);
   }
 
   function reward(amount) {
-    coins += amount;
+    coins += Math.max(0, Math.floor(amount));
     updateCoins();
-    toast("+" + amount.toLocaleString("ru-RU") + " монет 🪙");
+    toast("+" + Math.floor(amount).toLocaleString("ru-RU") + " монет 🪙");
   }
 
   function clearGameTimer() {
@@ -226,7 +429,9 @@
   function slots() {
     open("🎰 Слоты", `
       <p>Собери одинаковые символы!</p>
-      <div id="slotResult" style="font-size:45px;text-align:center;padding:20px">🍒 🍋 🍇</div>
+      <div id="slotResult" style="font-size:45px;text-align:center;padding:20px">
+        🍒 🍋 🍇
+      </div>
       <p>Цена попытки: 10 монет</p>
       ${actionButton("КРУТИТЬ")}
     `);
@@ -241,23 +446,27 @@
     const symbols = ["🍒", "🍋", "🍇", "💎", "⭐", "🍀"];
     const result = $("slotResult");
     const btn = $("gameAction");
+
     if (!result || !btn) return;
 
     btn.disabled = true;
     let count = 0;
 
     timer = setInterval(() => {
-      result.textContent = Array.from({ length: 3 }, () =>
-        symbols[Math.floor(Math.random() * symbols.length)]
+      result.textContent = Array.from(
+        { length: 3 },
+        () => symbols[Math.floor(Math.random() * symbols.length)]
       ).join(" ");
+
       count++;
 
       if (count >= 12) {
         clearInterval(timer);
         timer = null;
 
-        const final = Array.from({ length: 3 }, () =>
-          symbols[Math.floor(Math.random() * symbols.length)]
+        const final = Array.from(
+          { length: 3 },
+          () => symbols[Math.floor(Math.random() * symbols.length)]
         );
 
         result.textContent = final.join(" ");
@@ -280,7 +489,11 @@
 
   function memoryGame() {
     const icons = ["🍀", "💎", "🔥", "⭐", "🍒", "👑"];
-    memory = [...icons, ...icons].sort(() => Math.random() - 0.5);
+
+    memory = [...icons, ...icons].sort(
+      () => Math.random() - 0.5
+    );
+
     selected = [];
     matched = 0;
     locked = false;
@@ -310,8 +523,9 @@
     const [a, b] = selected;
 
     if (memory[a] === memory[b]) {
-      document.querySelectorAll(`[data-memory="${a}"],[data-memory="${b}"]`)
-        .forEach(el => el.disabled = true);
+      document.querySelectorAll(
+        `[data-memory="${a}"],[data-memory="${b}"]`
+      ).forEach(el => el.disabled = true);
 
       selected = [];
       matched++;
@@ -338,6 +552,14 @@
 
   // КРИСТАЛЛЫ
 
+  function formatTime(ms) {
+    const total = Math.max(0, Math.ceil(ms / 1000));
+    const minutes = Math.floor(total / 60);
+    const seconds = total % 60;
+
+    return `${minutes}:${String(seconds).padStart(2, "0")}`;
+  }
+
   function crystalGame() {
     found = 0;
     gems = [];
@@ -349,18 +571,22 @@
         <p>Раунд завершён после неправильного выбора.</p>
         <div style="font-size:54px;text-align:center;padding:12px">⏳</div>
         <p style="text-align:center">Новая игра будет доступна через:</p>
-        <h2 id="crystalCooldownText" style="text-align:center">${formatTime(remaining)}</h2>
+        <h2 id="crystalCooldownText" style="text-align:center">
+          ${formatTime(remaining)}
+        </h2>
       `);
 
       timer = setInterval(() => {
         const left = crystalCooldownUntil - Date.now();
         const label = $("crystalCooldownText");
+
         if (!label) return;
 
         if (left <= 0) {
           clearInterval(timer);
           timer = null;
           label.textContent = "Можно играть!";
+
           setTimeout(() => {
             if (currentGame === "💎 Кристаллы") crystalGame();
           }, 500);
@@ -368,6 +594,7 @@
           label.textContent = formatTime(left);
         }
       }, 500);
+
       return;
     }
 
@@ -387,13 +614,6 @@
     `);
   }
 
-  function formatTime(ms) {
-    const total = Math.max(0, Math.ceil(ms / 1000));
-    const minutes = Math.floor(total / 60);
-    const seconds = total % 60;
-    return `${minutes}:${String(seconds).padStart(2, "0")}`;
-  }
-
   function gemClick(index) {
     if (Date.now() < crystalCooldownUntil) return;
 
@@ -411,15 +631,21 @@
 
       if (found === 5) {
         reward(80);
-        document.querySelectorAll("[data-gem]").forEach(el => el.disabled = true);
+        document.querySelectorAll("[data-gem]").forEach(
+          el => el.disabled = true
+        );
         toast("Все кристаллы найдены! 🎉");
       }
     } else {
       cell.textContent = "·";
-      document.querySelectorAll("[data-gem]").forEach(el => el.disabled = true);
+
+      document.querySelectorAll("[data-gem]").forEach(
+        el => el.disabled = true
+      );
 
       crystalCooldownUntil = Date.now() + 5 * 60 * 1000;
       save();
+
       toast("Неверно! Игра закрывается на 5 минут.");
 
       timer = setTimeout(() => {
@@ -435,84 +661,327 @@
 
     const style = document.createElement("style");
     style.id = "luckyCaseStyles";
+
     style.textContent = `
-      .lc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}
-      .lc-card{border:1px solid rgba(255,255,255,.13);border-radius:15px;padding:13px 8px;background:#111;color:#fff;text-align:center;min-width:0;transition:transform .2s ease,background .2s ease}
-      .lc-card:active{transform:scale(.96)}
+      .lc-grid{
+        display:grid;
+        grid-template-columns:repeat(2,minmax(0,1fr));
+        gap:10px;
+        margin:14px 0
+      }
+      .lc-card{
+        border:1px solid rgba(255,255,255,.13);
+        border-radius:15px;
+        padding:13px 8px;
+        background:#111;
+        color:#fff;
+        text-align:center;
+        min-width:0
+      }
       .lc-card:disabled{opacity:.45}
       .lc-card .lc-icon{font-size:32px;display:block;margin-bottom:5px}
       .lc-card b{display:block;font-size:14px}
       .lc-card small{display:block;opacity:.72;margin-top:4px;font-size:11px}
-      .lc-row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-      .lc-secondary{margin:5px 0;padding:10px 12px;border-radius:10px;background:#080808;color:white;border:1px solid #333}
+      .lc-row{
+        display:flex;
+        gap:10px;
+        align-items:center;
+        justify-content:space-between;
+        flex-wrap:wrap
+      }
+      .lc-secondary{
+        margin:5px 0;
+        padding:10px 12px;
+        border-radius:10px;
+        background:#080808;
+        color:white;
+        border:1px solid #333
+      }
       .lc-muted{opacity:.72;font-size:12px}
-      .lc-item{display:flex;align-items:center;gap:9px;padding:11px;border-radius:12px;background:rgba(255,255,255,.06);margin:8px 0}
-      .lc-item-icon{font-size:30px;width:38px;text-align:center}
+      .lc-item{
+        display:flex;
+        align-items:center;
+        gap:9px;
+        padding:11px;
+        border-radius:12px;
+        background:rgba(255,255,255,.06);
+        margin:8px 0
+      }
+      .lc-item-icon{
+        font-size:30px;
+        width:42px;
+        height:42px;
+        flex:0 0 42px;
+        object-fit:contain;
+        text-align:center
+      }
       .lc-item-info{flex:1;min-width:0}
       .lc-item-info b{display:block;font-size:13px}
       .lc-item-info small{opacity:.7;font-size:11px}
-      .lc-sell{padding:9px 11px;white-space:nowrap;background:#080808;color:#fff;border:1px solid #444;border-radius:9px}
-      .lc-stage{overflow:hidden;position:relative;border-radius:15px;padding:15px 0;margin:12px 0;background:rgba(0,0,0,.18);min-height:104px}
-      .lc-chest{font-size:76px;text-align:center;transition:transform .8s cubic-bezier(.2,.8,.2,1),opacity .8s ease;line-height:1.2}
-      .lc-chest.fly{transform:translateY(-150px) scale(.55) rotate(-12deg);opacity:0}
-      .lc-ribbon-wrap{overflow:hidden;position:relative;margin:10px 0;border-radius:12px;opacity:0;transform:translateY(35px);transition:opacity .7s ease,transform .7s ease}
+      .lc-sell{
+        padding:9px 11px;
+        white-space:nowrap;
+        background:#080808;
+        color:#fff;
+        border:1px solid #444;
+        border-radius:9px
+      }
+      .lc-stage{
+        overflow:hidden;
+        position:relative;
+        border-radius:15px;
+        padding:15px 0;
+        margin:12px 0;
+        background:rgba(0,0,0,.18);
+        min-height:104px
+      }
+      .lc-chest{
+        font-size:76px;
+        text-align:center;
+        transition:transform .8s ease,opacity .8s ease;
+        line-height:1.2
+      }
+      .lc-chest.fly{
+        transform:translateY(-150px) scale(.55) rotate(-12deg);
+        opacity:0
+      }
+      .lc-ribbon-wrap{
+        overflow:hidden;
+        position:relative;
+        margin:10px 0;
+        border-radius:12px;
+        opacity:0;
+        transform:translateY(35px);
+        transition:opacity .7s ease,transform .7s ease
+      }
       .lc-ribbon-wrap.show{opacity:1;transform:translateY(0)}
-      .lc-ribbon{display:flex;gap:7px;width:max-content;transform:translateX(0);will-change:transform;padding:10px 0}
-      .lc-ribbon.spinning{transition:transform 5.5s cubic-bezier(.08,.72,.12,1)}
-      .lc-prize-card{width:72px;height:76px;flex:0 0 72px;border-radius:11px;background:rgba(255,255,255,.09);display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.1)}
+      .lc-ribbon{
+        display:flex;
+        gap:7px;
+        width:max-content;
+        transform:translateX(0);
+        will-change:transform;
+        padding:10px 0
+      }
+      .lc-ribbon.spinning{
+        transition:transform 5.5s cubic-bezier(.08,.72,.12,1)
+      }
+      .lc-prize-card{
+        width:72px;
+        height:76px;
+        flex:0 0 72px;
+        border-radius:11px;
+        background:rgba(255,255,255,.09);
+        display:flex;
+        flex-direction:column;
+        align-items:center;
+        justify-content:center;
+        border:1px solid rgba(255,255,255,.1)
+      }
       .lc-prize-card span{font-size:27px}
-      .lc-prize-card small{font-size:9px;opacity:.8;max-width:68px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      .lc-pointer{height:0;width:0;margin:auto;border-left:9px solid transparent;border-right:9px solid transparent;border-top:12px solid #f5c451;position:relative;z-index:2}
-      .lc-win{display:none;text-align:center;padding:12px;border-radius:14px;background:rgba(255,210,90,.1);border:1px solid rgba(255,210,90,.3)}
+      .lc-prize-card img{
+        width:38px;
+        height:38px;
+        object-fit:contain
+      }
+      .lc-prize-card small{
+        font-size:9px;
+        opacity:.8;
+        max-width:68px;
+        overflow:hidden;
+        text-overflow:ellipsis;
+        white-space:nowrap
+      }
+      .lc-pointer{
+        height:0;
+        width:0;
+        margin:auto;
+        border-left:9px solid transparent;
+        border-right:9px solid transparent;
+        border-top:12px solid #f5c451;
+        position:relative;
+        z-index:2
+      }
+      .lc-win{
+        display:none;
+        text-align:center;
+        padding:12px;
+        border-radius:14px;
+        background:rgba(255,210,90,.1);
+        border:1px solid rgba(255,210,90,.3)
+      }
       .lc-win.show{display:block;animation:lcPop .55s ease}
       .lc-win .lc-win-icon{font-size:58px}
-      @keyframes lcPop{0%{transform:scale(.7);opacity:0}100%{transform:scale(1);opacity:1}}
+      .lc-win-image{
+        width:110px;
+        height:110px;
+        object-fit:contain
+      }
+      @keyframes lcPop{
+        0%{transform:scale(.7);opacity:0}
+        100%{transform:scale(1);opacity:1}
+      }
       .lc-result-note{text-align:center;min-height:20px;font-size:13px;opacity:.8}
       .lc-tabs{display:flex;gap:7px;margin:10px 0}
       .lc-tabs button{flex:1;padding:10px 5px}
       .lc-empty{text-align:center;padding:28px 10px;opacity:.8}
-      .inventory-screen{display:none;position:fixed;z-index:55;top:95px;right:12px;bottom:90px;left:12px;overflow-y:auto;padding:20px 15px;border:1px solid rgba(255,255,255,.15);border-radius:22px;background:#111b32;box-shadow:0 10px 35px #0008;animation:inventoryAppear .3s ease}
+      .inventory-screen{
+        display:none;
+        position:fixed;
+        z-index:55;
+        top:95px;
+        right:12px;
+        bottom:90px;
+        left:12px;
+        overflow-y:auto;
+        padding:20px 15px;
+        border:1px solid rgba(255,255,255,.15);
+        border-radius:22px;
+        background:#111b32;
+        box-shadow:0 10px 35px #0008
+      }
       .inventory-screen h2{margin:5px 0 20px;font-size:24px;color:white}
       .inventory-screen::-webkit-scrollbar{display:none}
-      .inventory-screen .lc-sell,.inventory-screen .lc-secondary{background:#050505;color:white;border:1px solid #444}
       .inventory-screen button:active{transform:scale(.96)}
-      @keyframes inventoryAppear{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
-
-      .lc-contract{margin:16px 0;padding:14px;border-radius:16px;background:rgba(115,75,210,.13);border:1px solid rgba(160,125,255,.3)}
+      .lc-contract{
+        margin:16px 0;
+        padding:14px;
+        border-radius:16px;
+        background:rgba(115,75,210,.13);
+        border:1px solid rgba(160,125,255,.3)
+      }
       .lc-contract h3{margin:0 0 8px}
-      .lc-contract-pick{padding:7px 10px;border-radius:9px;background:#111;color:#fff;border:1px solid #555;font-size:12px}
-      .lc-contract-pick.active{background:#463080;border-color:#b99aff}
-      .lc-contract-create{width:100%;padding:13px;border-radius:11px;background:#6941c6;color:#fff;border:1px solid #a88aff;font-weight:bold;margin-top:10px}
+      .lc-contract-pick{
+        padding:7px 10px;
+        border-radius:9px;
+        background:#111;
+        color:#fff;
+        border:1px solid #555;
+        font-size:12px
+      }
+      .lc-contract-pick.active{
+        background:#463080;
+        border-color:#b99aff
+      }
+      .lc-contract-create{
+        width:100%;
+        padding:13px;
+        border-radius:11px;
+        background:#6941c6;
+        color:#fff;
+        border:1px solid #a88aff;
+        font-weight:bold;
+        margin-top:10px
+      }
       .lc-contract-create:disabled{opacity:.35}
-      .lc-contract-prize{font-size:25px;margin:8px 0}
       .lc-contract-info{font-size:12px;opacity:.8;line-height:1.5}
-      @media(max-width:360px){.lc-grid{gap:6px}.lc-card{padding:10px 5px}}
+      .lc-gift-detail{text-align:center;padding:15px}
+      .lc-gift-detail img{
+        width:170px;
+        height:170px;
+        object-fit:contain;
+        animation:giftFloat 3s ease-in-out infinite
+      }
+      .lc-gift-detail .emoji{font-size:100px}
+      @keyframes giftFloat{
+        0%,100%{transform:translateY(0) rotate(-4deg)}
+        50%{transform:translateY(-8px) rotate(4deg)}
+      }
+      .lc-mine-material{
+        text-align:center;
+        font-size:54px;
+        padding:10px
+      }
+      .lc-mine-progress{
+        height:10px;
+        background:#252b3c;
+        border-radius:20px;
+        overflow:hidden;
+        margin:10px 0
+      }
+      .lc-mine-progress div{
+        height:100%;
+        background:linear-gradient(90deg,#7650db,#50c6ff);
+        border-radius:20px
+      }
+      .lc-mine-levels{
+        display:grid;
+        grid-template-columns:repeat(5,1fr);
+        gap:5px;
+        margin:12px 0
+      }
+      .lc-mine-levels span{
+        padding:7px 2px;
+        border-radius:7px;
+        text-align:center;
+        font-size:10px;
+        background:#20283b
+      }
+      @media(max-width:360px){
+        .lc-grid{gap:6px}
+        .lc-card{padding:10px 5px}
+        .lc-item{gap:5px;padding:8px}
+      }
     `;
+
     document.head.appendChild(style);
   }
 
-  // КЕЙСЫ
+  // КАТАЛОГ И КЕЙСЫ
 
   function caseGame() {
     injectCaseStyles();
-    const dailyUsed = localStorage.getItem(STORE.caseDaily) === new Date().toDateString();
+
+    const dailyUsed =
+      localStorage.getItem(STORE.caseDaily) === new Date().toDateString();
 
     open("🎁 Кейсы", `
       <div class="lc-row">
-        <p style="margin:0">Твоя коллекция сюрпризов</p>
+        <p style="margin:0">Твоя коллекция подарков</p>
         <b>🪙 <span data-coins>${coins.toLocaleString("ru-RU")}</span></b>
       </div>
+
       <div class="lc-tabs">
         <button class="lc-secondary" data-case-tab="shop">КЕЙСЫ</button>
-        <button class="lc-secondary" data-case-tab="inventory">ИНВЕНТАРЬ (${inventory.length})</button>
+        <button class="lc-secondary" data-case-tab="inventory">
+          ИНВЕНТАРЬ (${inventory.length})
+        </button>
       </div>
-      <div id="casePage">${caseShopHtml(dailyUsed)}</div>
+
+      <div id="casePage" data-page="shop">
+        ${caseShopHtml(dailyUsed)}
+      </div>
     `);
   }
 
   function caseShopHtml(dailyUsed) {
+    let status = "";
+
+    if (giftsLoading) {
+      status = `<p class="lc-muted">⏳ Загружаем подарки Telegram...</p>`;
+    } else if (giftsError) {
+      status = `
+        <p class="lc-muted">
+          ⚠️ Каталог Telegram временно недоступен.
+          ${escapeHtml(giftsError)}
+        </p>
+        <button class="lc-secondary" data-reload-gifts>ПОВТОРИТЬ ЗАГРУЗКУ</button>
+      `;
+    } else {
+      status = `
+        <p class="lc-muted">
+          Загружено настоящих подарков Telegram: ${telegramGifts.length}
+        </p>
+      `;
+    }
+
     return `
-      <p class="lc-muted">Открывай кейсы за игровые монеты. Подарки остаются в твоём инвентаре.</p>
+      <p class="lc-muted">
+        Кейсы открываются за игровые монеты.
+        Предметы сохраняются в твоём инвентаре.
+      </p>
+      ${status}
+
       <div class="lc-grid">
         ${cases.map(c => {
           const disabled = c.id === "daily" && dailyUsed;
@@ -521,7 +990,11 @@
             : c.price.toLocaleString("ru-RU") + " 🪙";
 
           return `
-            <button class="lc-card" data-case-open="${c.id}" ${disabled ? "disabled" : ""}>
+            <button
+              class="lc-card"
+              data-case-open="${c.id}"
+              ${disabled ? "disabled" : ""}
+            >
               <span class="lc-icon">${c.emoji}</span>
               <b>${c.name}</b>
               <small>${price}</small>
@@ -530,329 +1003,75 @@
           `;
         }).join("")}
       </div>
-      <p class="lc-muted">Бесплатный кейс обновляется раз в сутки по местному времени устройства.</p>
-    `;
-  }
-
-  function escapeHtml(value) {
-    return String(value).replace(/[&<>"']/g, char => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;"
-    })[char]);
-  }
-
-  // КОНТРАКТЫ
-
-  function contractTotal() {
-    return inventory
-      .filter(item => contractSelection.has(item.uid))
-      .reduce((sum, item) => sum + Math.max(0, Number(item.value) || 0), 0);
-  }
-
-  function contractCandidates() {
-    const total = contractTotal();
-    const minimum = Math.ceil(total * 1.5);
-
-    return Object.values(allItems).filter(item =>
-      Number(item.value) >= minimum
-    );
-  }
-
-  function contractHtml() {
-    const count = contractSelection.size;
-    const total = contractTotal();
-    const minimum = Math.ceil(total * 1.5);
-    const candidates = count === 10 ? contractCandidates() : [];
-    const possible = candidates.length > 0;
-
-    let preview = "";
-
-    if (possible) {
-      const prize = candidates[Math.floor(Math.random() * candidates.length)];
-      preview = `
-        <div class="lc-contract-prize">
-          ${prize.emoji} ${escapeHtml(prize.name)}
-        </div>
-        <div class="lc-contract-info">
-          Стоимость подарка: ${prize.value.toLocaleString("ru-RU")} монет
-        </div>
-      `;
-    }
-
-    return `
-      <div class="lc-contract">
-        <h3>📜 Контракт обмена</h3>
-        <p class="lc-contract-info">
-          Выбери 10 любых подарков из инвентаря.
-          Игра обменяет их на один более ценный подарок.
-        </p>
-        <div class="lc-contract-info">
-          Выбрано: <b>${count} / 10</b><br>
-          Общая стоимость: <b>${total.toLocaleString("ru-RU")} 🪙</b><br>
-          Минимальная стоимость награды: <b>${minimum.toLocaleString("ru-RU")} 🪙</b>
-        </div>
-        ${count === 10 ? (
-          possible
-            ? `<p class="lc-contract-info">🎁 Возможная награда:</p>${preview}`
-            : `<p class="lc-contract-info">❌ Для этой комбинации пока нет подходящей награды. Выбери подарки меньшей стоимости.</p>`
-        ) : ""}
-        <button class="lc-contract-create" data-contract-create ${count !== 10 || !possible ? "disabled" : ""}>
-          СОЗДАТЬ КОНТРАКТ
-        </button>
-        <button class="lc-secondary" style="width:100%" data-contract-clear>
-          СБРОСИТЬ ВЫБОР
-        </button>
-      </div>
-    `;
-  }
-
-  function toggleContractItem(uid) {
-    const item = inventory.find(entry => entry.uid === uid);
-    if (!item) return;
-
-    if (contractSelection.has(uid)) {
-      contractSelection.delete(uid);
-    } else {
-      if (contractSelection.size >= 10) {
-        return toast("Можно выбрать только 10 подарков!");
-      }
-      contractSelection.add(uid);
-    }
-
-    renderInventoryViews();
-  }
-
-  function clearContractSelection() {
-    contractSelection.clear();
-    renderInventoryViews();
-  }
-
-  function createContract() {
-    if (contractSelection.size !== 10) {
-      return toast("Для контракта нужно выбрать ровно 10 подарков!");
-    }
-
-    const selectedItems = inventory.filter(item =>
-      contractSelection.has(item.uid)
-    );
-
-    if (selectedItems.length !== 10) {
-      contractSelection.clear();
-      renderInventoryViews();
-      return toast("Некоторые предметы уже отсутствуют!");
-    }
-
-    const total = selectedItems.reduce(
-      (sum, item) => sum + Math.max(0, Number(item.value) || 0),
-      0
-    );
-
-    const minimum = Math.ceil(total * 1.5);
-
-    const candidates = Object.values(allItems).filter(item =>
-      Number(item.value) >= minimum
-    );
-
-    if (!candidates.length) {
-      return toast("Нет подходящей награды для этого контракта!");
-    }
-
-    const prize = candidates[Math.floor(Math.random() * candidates.length)];
-
-    const confirmed = window.confirm(
-      "Создать контракт?\n\n" +
-      "Предметов: 10\n" +
-      "Общая стоимость: " + total.toLocaleString("ru-RU") + " монет\n\n" +
-      "Ты получишь один подарок стоимостью не менее " +
-      minimum.toLocaleString("ru-RU") + " монет.\n\n" +
-      "Все выбранные подарки будут обменяны."
-    );
-
-    if (!confirmed) return;
-
-    const selectedUids = new Set(selectedItems.map(item => item.uid));
-
-    // Проверяем наличие каждого предмета перед обменом
-    if (selectedUids.size !== 10 ||
-        inventory.filter(item => selectedUids.has(item.uid)).length !== 10) {
-      return toast("Не удалось проверить предметы. Попробуй ещё раз.");
-    }
-
-    inventory = inventory.filter(item => !selectedUids.has(item.uid));
-
-    inventory.unshift({
-      ...prize,
-      uid: "contract_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8),
-      obtainedAt: Date.now(),
-      fromContract: true
-    });
-
-    contractSelection.clear();
-    save();
-    renderInventoryViews();
-
-    toast("Контракт выполнен! Получен " + prize.name + " 🎉");
-  }
-
-  // ИНВЕНТАРЬ
-
-  function inventoryHtml() {
-    const contract = contractHtml();
-
-    if (!inventory.length) {
-      return `
-        ${contract}
-        <div class="lc-empty">
-          <div style="font-size:55px">🎒</div>
-          <h3>Пока пусто</h3>
-          <p class="lc-muted">Открой кейс и получи свой первый подарок!</p>
-        </div>
-      `;
-    }
-
-    const total = inventory.reduce(
-      (sum, item) => sum + (Number(item.value) || 0), 0
-    );
-
-    return `
-      <div class="lc-row">
-        <p>Предметов: <b>${inventory.length}</b></p>
-        <p>Стоимость: <b>${total.toLocaleString("ru-RU")} 🪙</b></p>
-      </div>
-
-      ${contract}
-
-      ${inventory.map(item => {
-        const isSelected = contractSelection.has(item.uid);
-
-        return `
-          <div class="lc-item">
-            <span class="lc-item-icon">${item.emoji || "🎁"}</span>
-            <div class="lc-item-info">
-              <b>${escapeHtml(item.name || "Подарок")}</b>
-              <small>${escapeHtml(item.rarity || "Обычный")} · ${Number(item.value || 0).toLocaleString("ru-RU")} монет</small>
-            </div>
-            <button
-              class="lc-contract-pick ${isSelected ? "active" : ""}"
-              data-contract-pick="${escapeHtml(item.uid || "")}">
-              ${isSelected ? "✓" : "Выбрать"}
-            </button>
-            <button class="lc-sell" data-sell="${escapeHtml(item.uid || "")}">
-              Продать
-            </button>
-          </div>
-        `;
-      }).join("")}
 
       <p class="lc-muted">
-        Продажа удаляет предмет из инвентаря и начисляет его стоимость.
+        Бесплатный кейс обновляется раз в сутки.
       </p>
     `;
   }
 
-  function renderInventoryViews() {
-    const standalone = $("standaloneInventory");
-    const casePage = $("casePage");
-
-    if (standalone) {
-      standalone.innerHTML = inventoryHtml();
-    }
-
-    if (casePage && casePage.dataset.page === "inventory") {
-      casePage.innerHTML = inventoryHtml();
-    }
-
-    const tabs = document.querySelectorAll("[data-case-tab='inventory']");
-    tabs.forEach(tab => {
-      tab.textContent = "ИНВЕНТАРЬ (" + inventory.length + ")";
-    });
-  }
-
-  function showCasePage(page) {
-    const target = $("casePage");
-    if (!target) return;
-
-    if (page === "inventory") {
-      target.dataset.page = "inventory";
-      target.innerHTML = inventoryHtml();
-    } else {
-      target.dataset.page = "shop";
-      const used = localStorage.getItem(STORE.caseDaily) === new Date().toDateString();
-      target.innerHTML = caseShopHtml(used);
-    }
-  }
-
-  // ОТДЕЛЬНЫЙ ЭКРАН ИНВЕНТАРЯ
-
-  function inventoryPage() {
-    injectCaseStyles();
-    close();
-
-    const main = document.querySelector("main");
-    if (main) main.style.display = "none";
-
-    let screen = $("inventoryScreen");
-
-    if (!screen) {
-      screen = document.createElement("section");
-      screen.id = "inventoryScreen";
-      screen.className = "inventory-screen";
-      document.body.appendChild(screen);
-    }
-
-    screen.innerHTML = `
-      <h2>🎒 Мой инвентарь</h2>
-      <p class="lc-muted">Твоя коллекция подарков и NFT</p>
-      <div id="standaloneInventory">
-        ${inventoryHtml()}
-      </div>
-      <button class="lc-secondary" style="width:100%;margin-top:15px" data-open-cases>
-        🎁 ОТКРЫТЬ КЕЙСЫ
-      </button>
-    `;
-
-    screen.style.display = "block";
-  }
-
   function choosePrize(caseData) {
-    const total = caseData.drops.reduce((sum, entry) => sum + entry[1], 0);
-    let roll = Math.random() * total;
-
-    for (const [id, weight] of caseData.drops) {
-      roll -= weight;
-      if (roll < 0) return allItems[id];
+    if (!telegramGifts.length) {
+      const values = Object.values(normalItems);
+      return values[Math.floor(Math.random() * values.length)];
     }
 
-    const fallbackId = caseData.drops[caseData.drops.length - 1][0];
-    return allItems[fallbackId];
+    const sorted = [...telegramGifts].sort(
+      (a, b) => a.stars - b.stars
+    );
+
+    const count = sorted.length;
+    const tier = caseData.tier;
+
+    let pool;
+
+    if (tier === 0) {
+      pool = sorted.slice(0, Math.max(1, Math.ceil(count * 0.35)));
+    } else if (tier === 1) {
+      pool = sorted.slice(0, Math.max(1, Math.ceil(count * 0.5)));
+    } else if (tier === 2) {
+      pool = sorted.slice(
+        Math.floor(count * 0.15),
+        Math.max(2, Math.ceil(count * 0.7))
+      );
+    } else if (tier === 3) {
+      pool = sorted.slice(
+        Math.floor(count * 0.3),
+        Math.max(2, Math.ceil(count * 0.85))
+      );
+    } else if (tier === 4) {
+      pool = sorted.slice(Math.floor(count * 0.45));
+    } else if (tier === 5) {
+      pool = sorted.slice(Math.floor(count * 0.65));
+    } else {
+      pool = sorted.slice(Math.floor(count * 0.8));
+    }
+
+    if (!pool.length) pool = sorted;
+
+    return pool[Math.floor(Math.random() * pool.length)];
   }
 
-  function openSelectedCase(caseId) {
-    const caseData = cases.find(c => c.id === caseId);
-    if (!caseData || caseBusy) return;
+  function showGiftDetail(item) {
+    if (!item) return;
 
-    if (caseData.id === "daily" &&
-        localStorage.getItem(STORE.caseDaily) === new Date().toDateString()) {
-      return toast("Бесплатный кейс уже открыт сегодня!");
-    }
+    const visual = item.telegramGift && item.stickerUrl
+      ? imageHtml(item.stickerUrl, item.emoji, "gift-detail-image")
+      : `<div class="emoji">${escapeHtml(item.emoji || "🎁")}</div>`;
 
-    if (coins < caseData.price) {
-      return toast("Недостаточно монет!");
-    }
-
-    // Списание производится до начала анимации
-    if (caseData.price > 0) {
-      coins -= caseData.price;
-      updateCoins();
-    } else {
-      localStorage.setItem(STORE.caseDaily, new Date().toDateString());
-    }
-
-    caseBusy = true;
-    showCaseAnimation(caseData);
+    open("🎁 Подарок", `
+      <div class="lc-gift-detail">
+        ${visual}
+        <h3>${escapeHtml(item.name)}</h3>
+        <p>${escapeHtml(item.rarity || "Подарок")}</p>
+        <p>Стоимость в игре: ${Number(item.value || 0).toLocaleString("ru-RU")} 🪙</p>
+        ${item.telegramGift
+          ? `<p class="lc-muted">Настоящий подарок из каталога Telegram Bot API.</p>`
+          : `<p class="lc-muted">Игровой предмет Lucky Games.</p>`
+        }
+        <button class="lc-secondary" data-gift-back>НАЗАД</button>
+      </div>
+    `);
   }
 
   function showCaseAnimation(caseData) {
@@ -862,11 +1081,20 @@
     page.dataset.page = "animation";
 
     page.innerHTML = `
-      <p style="text-align:center;margin:4px 0 8px">${caseData.emoji} ${caseData.name}</p>
+      <p style="text-align:center;margin:4px 0 8px">
+        ${caseData.emoji} ${caseData.name}
+      </p>
+
       <div class="lc-stage">
-        <div id="caseChest" class="lc-chest">${caseData.emoji === "🎁" ? "🎁" : "📦"}</div>
+        <div id="caseChest" class="lc-chest">
+          ${caseData.emoji === "🎁" ? "🎁" : "📦"}
+        </div>
       </div>
-      <p id="caseAnimationText" class="lc-result-note">Кейс открывается...</p>
+
+      <p id="caseAnimationText" class="lc-result-note">
+        Кейс открывается...
+      </p>
+
       <div id="caseRibbonWrap" class="lc-ribbon-wrap">
         <div class="lc-pointer"></div>
         <div style="overflow:hidden">
@@ -874,6 +1102,7 @@
         </div>
         <div class="lc-pointer" style="transform:rotate(180deg)"></div>
       </div>
+
       <div id="caseWin" class="lc-win">
         <div id="caseWinIcon" class="lc-win-icon"></div>
         <b id="caseWinName"></b>
@@ -888,15 +1117,21 @@
     const prizeIndex = 32;
 
     const sequence = Array.from({ length: 42 }, () => {
-      const keys = Object.keys(allItems);
-      return allItems[keys[Math.floor(Math.random() * keys.length)]];
+      const pool = telegramGifts.length
+        ? telegramGifts
+        : Object.values(normalItems);
+
+      return pool[Math.floor(Math.random() * pool.length)];
     });
 
     sequence[prizeIndex] = prize;
 
     ribbon.innerHTML = sequence.map(item => `
       <div class="lc-prize-card">
-        <span>${item.emoji}</span>
+        ${item.telegramGift && item.stickerUrl
+          ? imageHtml(item.stickerUrl, item.emoji, "lc-prize-image")
+          : `<span>${escapeHtml(item.emoji)}</span>`
+        }
         <small>${escapeHtml(item.name)}</small>
       </div>
     `).join("");
@@ -917,10 +1152,12 @@
         wrap.classList.add("show");
 
         const ribbonEl = $("caseRibbon");
+
         if (ribbonEl) {
           const cardWidth = 79;
           const viewport = ribbonEl.parentElement.clientWidth;
-          const targetX = -(prizeIndex * cardWidth - viewport / 2 + cardWidth / 2);
+          const targetX =
+            -(prizeIndex * cardWidth - viewport / 2 + cardWidth / 2);
 
           requestAnimationFrame(() => {
             ribbonEl.classList.add("spinning");
@@ -934,7 +1171,8 @@
   }
 
   function finishCase(prize) {
-    const uid = "gift_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+    const uid =
+      "gift_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
 
     inventory.unshift({
       ...prize,
@@ -945,28 +1183,318 @@
     save();
 
     const label = $("caseAnimationText");
-    if (label) {
-      label.textContent = prize.nft
-        ? "✨ НЕВЕРОЯТНО! NFT!"
-        : "🎉 ТВОЙ ВЫИГРЫШ!";
+
+    if (label) label.textContent = "🎉 ТВОЙ ПОДАРОК!";
+
+    const icon = $("caseWinIcon");
+
+    if (icon) {
+      icon.innerHTML = prize.telegramGift && prize.stickerUrl
+        ? imageHtml(prize.stickerUrl, prize.emoji, "lc-win-image")
+        : escapeHtml(prize.emoji || "🎁");
     }
 
-    if ($("caseWinIcon")) $("caseWinIcon").textContent = prize.emoji;
-    if ($("caseWinName")) $("caseWinName").textContent = prize.name;
+    if ($("caseWinName")) {
+      $("caseWinName").textContent = prize.name;
+    }
 
     if ($("caseWinInfo")) {
       $("caseWinInfo").textContent =
-        `${prize.rarity} · стоимость при продаже: ${prize.value.toLocaleString("ru-RU")} 🪙`;
+        `${prize.rarity || "Подарок"} · ${Number(prize.value || 0).toLocaleString("ru-RU")} 🪙`;
     }
 
     const win = $("caseWin");
     if (win) win.classList.add("show");
 
     caseBusy = false;
-    toast(prize.nft ? "Выпал NFT! 💎" : "Подарок добавлен в инвентарь!");
+    toast("Подарок добавлен в инвентарь!");
   }
 
-  // ПРОДАЖА ПОДАРКОВ
+  function openSelectedCase(caseId) {
+    const caseData = cases.find(c => c.id === caseId);
+    if (!caseData || caseBusy) return;
+
+    if (
+      caseData.id === "daily" &&
+      localStorage.getItem(STORE.caseDaily) === new Date().toDateString()
+    ) {
+      return toast("Бесплатный кейс уже открыт сегодня!");
+    }
+
+    if (coins < caseData.price) {
+      return toast("Недостаточно монет!");
+    }
+
+    if (caseData.price > 0) {
+      coins -= caseData.price;
+      updateCoins();
+    } else {
+      localStorage.setItem(
+        STORE.caseDaily,
+        new Date().toDateString()
+      );
+    }
+
+    caseBusy = true;
+    showCaseAnimation(caseData);
+  }
+
+  // КОНТРАКТЫ
+
+  function contractTotal() {
+    return inventory
+      .filter(item => contractSelection.has(item.uid))
+      .reduce(
+        (sum, item) => sum + Math.max(0, Number(item.value) || 0),
+        0
+      );
+  }
+
+  function contractCandidates() {
+    const minimum = Math.ceil(contractTotal() * 1.5);
+
+    return [
+      ...Object.values(normalItems),
+      ...telegramGifts
+    ].filter(item => Number(item.value) >= minimum);
+  }
+
+  function contractHtml() {
+    const count = contractSelection.size;
+    const total = contractTotal();
+    const minimum = Math.ceil(total * 1.5);
+    const candidates = count === 10 ? contractCandidates() : [];
+
+    return `
+      <div class="lc-contract">
+        <h3>📜 Контракт обмена</h3>
+
+        <p class="lc-contract-info">
+          Выбери 10 подарков. Игра обменяет их на один предмет
+          стоимостью не менее 150% от общей стоимости выбранных предметов.
+        </p>
+
+        <div class="lc-contract-info">
+          Выбрано: <b>${count} / 10</b><br>
+          Общая стоимость: <b>${total.toLocaleString("ru-RU")} 🪙</b><br>
+          Минимальная стоимость награды:
+          <b>${minimum.toLocaleString("ru-RU")} 🪙</b>
+        </div>
+
+        ${count === 10 && candidates.length
+          ? `<p class="lc-contract-info">Подходящих наград: ${candidates.length}</p>`
+          : count === 10
+            ? `<p class="lc-contract-info">Нет подходящей награды для этой комбинации.</p>`
+            : ""
+        }
+
+        <button
+          class="lc-contract-create"
+          data-contract-create
+          ${count !== 10 || !candidates.length ? "disabled" : ""}
+        >
+          СОЗДАТЬ КОНТРАКТ
+        </button>
+
+        <button
+          class="lc-secondary"
+          style="width:100%"
+          data-contract-clear
+        >
+          СБРОСИТЬ ВЫБОР
+        </button>
+      </div>
+    `;
+  }
+
+  function toggleContractItem(uid) {
+    const item = inventory.find(entry => entry.uid === uid);
+    if (!item) return;
+
+    if (contractSelection.has(uid)) {
+      contractSelection.delete(uid);
+    } else {
+      if (contractSelection.size >= 10) {
+        return toast("Можно выбрать только 10 подарков!");
+      }
+
+      contractSelection.add(uid);
+    }
+
+    renderInventoryViews();
+  }
+
+  function createContract() {
+    if (contractSelection.size !== 10) {
+      return toast("Для контракта нужно выбрать 10 подарков!");
+    }
+
+    const selectedItems = inventory.filter(
+      item => contractSelection.has(item.uid)
+    );
+
+    if (selectedItems.length !== 10) {
+      contractSelection.clear();
+      renderInventoryViews();
+      return toast("Некоторые предметы уже отсутствуют!");
+    }
+
+    const total = selectedItems.reduce(
+      (sum, item) => sum + Math.max(0, Number(item.value) || 0),
+      0
+    );
+
+    const minimum = Math.ceil(total * 1.5);
+
+    const candidates = [
+      ...Object.values(normalItems),
+      ...telegramGifts
+    ].filter(item => Number(item.value) >= minimum);
+
+    if (!candidates.length) {
+      return toast("Нет подходящей награды!");
+    }
+
+    const prize = candidates.reduce(
+      (best, item) =>
+        !best || item.value < best.value ? item : best,
+      null
+    );
+
+    if (!window.confirm(
+      "Создать контракт?\n\n" +
+      "Предметов: 10\n" +
+      "Общая стоимость: " + total.toLocaleString("ru-RU") + " монет\n\n" +
+      "Будет выдан предмет стоимостью не менее " +
+      minimum.toLocaleString("ru-RU") + " монет."
+    )) return;
+
+    const selectedUids = new Set(selectedItems.map(item => item.uid));
+
+    inventory = inventory.filter(
+      item => !selectedUids.has(item.uid)
+    );
+
+    inventory.unshift({
+      ...prize,
+      uid: "contract_" + Date.now(),
+      obtainedAt: Date.now(),
+      fromContract: true
+    });
+
+    contractSelection.clear();
+    save();
+    renderInventoryViews();
+
+    toast("Контракт выполнен! 🎉");
+  }
+
+  // ИНВЕНТАРЬ
+
+  function inventoryHtml() {
+    const contract = contractHtml();
+
+    if (!inventory.length) {
+      return `
+        ${contract}
+        <div class="lc-empty">
+          <div style="font-size:55px">🎒</div>
+          <h3>Пока пусто</h3>
+          <p class="lc-muted">Открой кейс и получи первый подарок!</p>
+        </div>
+      `;
+    }
+
+    const total = inventory.reduce(
+      (sum, item) => sum + (Number(item.value) || 0),
+      0
+    );
+
+    return `
+      <div class="lc-row">
+        <p>Предметов: <b>${inventory.length}</b></p>
+        <p>Стоимость: <b>${total.toLocaleString("ru-RU")} 🪙</b></p>
+      </div>
+
+      ${contract}
+
+      ${inventory.map(item => {
+        const isSelected = contractSelection.has(item.uid);
+
+        return `
+          <div class="lc-item">
+            <button
+              class="lc-secondary"
+              data-gift-view="${escapeHtml(item.uid || "")}"
+              style="padding:3px;border:0;background:transparent"
+            >
+              ${itemVisual(item)}
+            </button>
+
+            <div class="lc-item-info">
+              <b>${escapeHtml(item.name || "Подарок")}</b>
+              <small>
+                ${escapeHtml(item.rarity || "Обычный")}
+                · ${Number(item.value || 0).toLocaleString("ru-RU")} монет
+              </small>
+            </div>
+
+            <button
+              class="lc-contract-pick ${isSelected ? "active" : ""}"
+              data-contract-pick="${escapeHtml(item.uid || "")}"
+            >
+              ${isSelected ? "✓" : "Выбрать"}
+            </button>
+
+            <button
+              class="lc-sell"
+              data-sell="${escapeHtml(item.uid || "")}"
+            >
+              Продать
+            </button>
+          </div>
+        `;
+      }).join("")}
+
+      <p class="lc-muted">
+        Нажми на изображение подарка, чтобы посмотреть его подробнее.
+      </p>
+    `;
+  }
+
+  function renderInventoryViews() {
+    const standalone = $("standaloneInventory");
+    const casePage = $("casePage");
+
+    if (standalone) {
+      standalone.innerHTML = inventoryHtml();
+    }
+
+    if (casePage && casePage.dataset.page === "inventory") {
+      casePage.innerHTML = inventoryHtml();
+    }
+
+    document.querySelectorAll("[data-case-tab='inventory']").forEach(tab => {
+      tab.textContent = "ИНВЕНТАРЬ (" + inventory.length + ")";
+    });
+  }
+
+  function showCasePage(page) {
+    const target = $("casePage");
+    if (!target) return;
+
+    if (page === "inventory") {
+      target.dataset.page = "inventory";
+      target.innerHTML = inventoryHtml();
+    } else {
+      target.dataset.page = "shop";
+
+      const used =
+        localStorage.getItem(STORE.caseDaily) === new Date().toDateString();
+
+      target.innerHTML = caseShopHtml(used);
+    }
+  }
 
   function sellItem(uid) {
     const index = inventory.findIndex(item => item.uid === uid);
@@ -980,10 +1508,45 @@
 
     coins += value;
     updateCoins();
-
     renderInventoryViews();
 
     toast(`Продано за ${value.toLocaleString("ru-RU")} монет 🪙`);
+  }
+
+  function inventoryPage() {
+    injectCaseStyles();
+    close();
+
+    const main = document.querySelector("main");
+    if (main) main.style.display = "none";
+
+    let screen = $("inventoryScreen");
+
+    if (!screen) {
+      screen = document.createElement("section");
+      screen.id = "inventoryScreen";
+      screen.className = "inventory-screen";
+      document.body.appendChild(screen);
+    }
+
+    screen.innerHTML = `
+      <h2>🎒 Мой инвентарь</h2>
+      <p class="lc-muted">Твоя коллекция подарков</p>
+
+      <div id="standaloneInventory">
+        ${inventoryHtml()}
+      </div>
+
+      <button
+        class="lc-secondary"
+        style="width:100%;margin-top:15px"
+        data-open-cases
+      >
+        🎁 ОТКРЫТЬ КЕЙСЫ
+      </button>
+    `;
+
+    screen.style.display = "block";
   }
 
   // РЕАКЦИЯ
@@ -993,8 +1556,17 @@
 
     open("⚡ Реакция", `
       <p>Нажми, когда кнопка станет зелёной!</p>
-      <button id="reactionButton" style="width:100%;height:140px;background:#222;color:white;font-size:20px">ЖДИ...</button>
-      <p id="reactionResult" style="text-align:center">Приготовься!</p>
+
+      <button
+        id="reactionButton"
+        style="width:100%;height:140px;background:#222;color:white;font-size:20px"
+      >
+        ЖДИ...
+      </button>
+
+      <p id="reactionResult" style="text-align:center">
+        Приготовься!
+      </p>
     `);
 
     timer = setTimeout(() => {
@@ -1004,6 +1576,7 @@
       reactionStart = performance.now();
 
       const button = $("reactionButton");
+
       if (button) {
         button.style.background = "#16834f";
         button.textContent = "ЖМИ!";
@@ -1024,6 +1597,7 @@
       timer = setTimeout(() => {
         if (currentGame === "⚡ Реакция") reactionGame();
       }, 1000);
+
       return;
     }
 
@@ -1043,33 +1617,126 @@
     reward(time < 400 ? 30 : 10);
   }
 
-  // ШАХТА / КИРКА
+  // ШАХТА — 150 УРОВНЕЙ
+
+  function getMineMaterial(level = mineLevel + 1) {
+    return mineMaterials.find(
+      material => level >= material.from && level <= material.to
+    ) || mineMaterials[5];
+  }
+
+  function mineUpgradeCost() {
+    if (mineLevel >= 149) return 0;
+
+    const nextLevel = mineLevel + 1;
+
+    return Math.floor(5000 + 8 * Math.pow(nextLevel, 3));
+  }
 
   function mineCooldownMs() {
-    return Math.max(1000, 3000 - mineLevel * 250);
+    return Math.max(750, 3000 - mineLevel * 15);
+  }
+
+  function mineReward() {
+    const level = mineLevel + 1;
+
+    return Math.floor(
+      5 * level * (1 + level * 0.25)
+    );
   }
 
   function mineGame() {
+    power = mineLevel + 1;
+
+    const level = mineLevel + 1;
+    const material = getMineMaterial(level);
     const cooldown = mineCooldownMs();
     const left = Math.max(0, mineReadyAt - Date.now());
+    const cost = mineUpgradeCost();
+
+    const progress = Math.min(100, level / 150 * 100);
 
     open("⛏️ Шахта", `
-      <p>Добывай ресурсы и улучшай кирку!</p>
-      <div style="font-size:70px;text-align:center;padding:15px">⛏️</div>
-      <p class="game-stat"><span>Сила кирки</span><b>${power}</b></p>
-      <p class="game-stat"><span>Награда за удар</span><b>${(power * 5).toLocaleString("ru-RU")} монет</b></p>
-      <p class="game-stat"><span>Перезарядка</span><b>${(cooldown / 1000).toFixed(2)} сек.</b></p>
-      <p class="game-stat"><span>Уровень улучшения</span><b>${mineLevel}</b></p>
-      <button id="gameAction" ${left > 0 ? "disabled" : ""}>
+      <p>Развивай кирку и добывай всё более ценные ресурсы!</p>
+
+      <div class="lc-mine-material">
+        ${material.emoji}
+      </div>
+
+      <h3 style="text-align:center">
+        ${material.name}
+      </h3>
+
+      <div class="lc-mine-progress">
+        <div style="width:${progress}%"></div>
+      </div>
+
+      <p class="game-stat">
+        <span>Уровень кирки</span>
+        <b>${level} / 150</b>
+      </p>
+
+      <p class="game-stat">
+        <span>Материал</span>
+        <b>${material.name}</b>
+      </p>
+
+      <p class="game-stat">
+        <span>Сила кирки</span>
+        <b>${power}</b>
+      </p>
+
+      <p class="game-stat">
+        <span>Награда за удар</span>
+        <b>${mineReward().toLocaleString("ru-RU")} 🪙</b>
+      </p>
+
+      <p class="game-stat">
+        <span>Перезарядка</span>
+        <b>${(cooldown / 1000).toFixed(2)} сек.</b>
+      </p>
+
+      <p class="game-stat">
+        <span>Баланс</span>
+        <b>${coins.toLocaleString("ru-RU")} 🪙</b>
+      </p>
+
+      <div class="lc-mine-levels">
+        ${mineMaterials.map(m => `
+          <span>
+            ${m.emoji}<br>
+            ${m.from}–${m.to}
+          </span>
+        `).join("")}
+      </div>
+
+      <button
+        id="gameAction"
+        ${left > 0 ? "disabled" : ""}
+      >
         ${left > 0 ? "ПОДОЖДИ..." : "ДОБЫВАТЬ"}
       </button>
+
       <p id="mineCooldownText" style="text-align:center">
-        ${left > 0 ? "Следующий удар через " + formatTime(left) : "Кирка готова!"}
+        ${left > 0
+          ? "Следующий удар через " + formatTime(left)
+          : "Кирка готова!"
+        }
       </p>
-      <button id="upgradeMine">УЛУЧШИТЬ КИРКУ — 5 000 🪙</button>
+
+      <button
+        id="upgradeMine"
+        ${mineLevel >= 149 ? "disabled" : ""}
+      >
+        ${mineLevel >= 149
+          ? "МАКСИМАЛЬНЫЙ УРОВЕНЬ"
+          : "УЛУЧШИТЬ КИРКУ — " + cost.toLocaleString("ru-RU") + " 🪙"
+        }
+      </button>
+
       <p class="lc-muted">
-        Каждое улучшение повышает силу и сокращает перезарядку на 0,25 сек.
-        Минимум — 1 секунда.
+        Каждое улучшение повышает силу кирки, увеличивает награду
+        и уменьшает время восстановления.
       </p>
     `);
 
@@ -1090,6 +1757,7 @@
             button.disabled = false;
             button.textContent = "ДОБЫВАТЬ";
           }
+
           clearInterval(timer);
           timer = null;
         }
@@ -1105,8 +1773,7 @@
     mineReadyAt = Date.now() + mineCooldownMs();
     save();
 
-    reward(power * 5);
-    toast("Ты добыл ресурсы! ⛏️");
+    reward(mineReward());
 
     const button = $("gameAction");
     const label = $("mineCooldownText");
@@ -1117,7 +1784,8 @@
     }
 
     if (label) {
-      label.textContent = "Следующий удар через " + formatTime(mineReadyAt - Date.now());
+      label.textContent =
+        "Следующий удар через " + formatTime(mineReadyAt - Date.now());
     }
 
     timer = setInterval(() => {
@@ -1136,6 +1804,7 @@
           currentButton.disabled = false;
           currentButton.textContent = "ДОБЫВАТЬ";
         }
+
         clearInterval(timer);
         timer = null;
       }
@@ -1143,18 +1812,32 @@
   }
 
   function upgrade() {
-    const cost = 5000;
+    if (mineLevel >= 149) {
+      return toast("Ты достиг максимального уровня!");
+    }
 
-    if (coins < cost) return toast("Для улучшения нужно 5 000 монет!");
-    if (mineCooldownMs() <= 1000) return toast("Кирка уже достигла максимальной скорости!");
+    const cost = mineUpgradeCost();
+
+    if (coins < cost) {
+      return toast(
+        "Для улучшения нужно " +
+        cost.toLocaleString("ru-RU") +
+        " монет!"
+      );
+    }
 
     coins -= cost;
-    power++;
     mineLevel++;
+    power = mineLevel + 1;
 
     updateCoins();
     mineGame();
-    toast("Кирка улучшена! Перезарядка уменьшена.");
+
+    toast(
+      "Кирка улучшена! Уровень " +
+      (mineLevel + 1) +
+      " 🔥"
+    );
   }
 
   // ЕЖЕДНЕВНЫЙ БОНУС
@@ -1183,20 +1866,42 @@
     if (screen) screen.style.display = "none";
 
     open("👤 Профиль", `
-      <div class="game-stat"><span>Баланс</span><b><span data-coins>${coins.toLocaleString("ru-RU")}</span> 🪙</b></div>
-      <div class="game-stat"><span>Сила кирки</span><b>${power}</b></div>
-      <div class="game-stat"><span>Уровень кирки</span><b>${mineLevel}</b></div>
-      <div class="game-stat"><span>Предметов в инвентаре</span><b>${inventory.length}</b></div>
-      <p>Продолжай играть и собирай достижения!</p>
+      <div class="game-stat">
+        <span>Баланс</span>
+        <b><span data-coins>${coins.toLocaleString("ru-RU")}</span> 🪙</b>
+      </div>
+
+      <div class="game-stat">
+        <span>Сила кирки</span>
+        <b>${mineLevel + 1}</b>
+      </div>
+
+      <div class="game-stat">
+        <span>Уровень шахты</span>
+        <b>${mineLevel + 1} / 150</b>
+      </div>
+
+      <div class="game-stat">
+        <span>Предметов в инвентаре</span>
+        <b>${inventory.length}</b>
+      </div>
+
+      <div class="game-stat">
+        <span>Подарков Telegram в каталоге</span>
+        <b>${giftsLoading ? "Загрузка..." : telegramGifts.length}</b>
+      </div>
+
+      <p>Продолжай играть и собирать коллекцию!</p>
     `);
   }
 
-  // НИЖНЕЕ МЕНЮ
+  // НАВИГАЦИЯ
 
   function setActiveNav(button) {
     document.querySelectorAll(".nav-item").forEach(el => {
       el.classList.remove("active");
     });
+
     if (button) button.classList.add("active");
   }
 
@@ -1212,43 +1917,77 @@
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  // ОБРАБОТЧИКИ НАЖАТИЙ
+  // ОБРАБОТЧИКИ
 
   document.addEventListener("click", event => {
     const target = event.target;
+
     if (!(target instanceof Element)) return;
 
     const game = target.closest("[data-game]");
+
     if (game) {
       startGame(game.dataset.game);
       return;
     }
 
     const mem = target.closest("[data-memory]");
+
     if (mem) {
       memoryClick(Number(mem.dataset.memory));
       return;
     }
 
     const gem = target.closest("[data-gem]");
+
     if (gem) {
       gemClick(Number(gem.dataset.gem));
       return;
     }
 
     const caseTab = target.closest("[data-case-tab]");
+
     if (caseTab) {
       showCasePage(caseTab.dataset.caseTab);
       return;
     }
 
     const caseOpen = target.closest("[data-case-open]");
+
     if (caseOpen) {
       openSelectedCase(caseOpen.dataset.caseOpen);
       return;
     }
 
+    if (target.closest("[data-reload-gifts]")) {
+      loadTelegramGifts();
+      const page = $("casePage");
+      if (page) page.innerHTML = "<p>Загружаем каталог...</p>";
+      return;
+    }
+
+    if (target.closest("[data-gift-back]")) {
+      if ($("casePage")) {
+        showCasePage("inventory");
+      } else {
+        inventoryPage();
+      }
+      return;
+    }
+
+    const giftView = target.closest("[data-gift-view]");
+
+    if (giftView) {
+      const item = inventory.find(
+        entry => entry.uid === giftView.dataset.giftView
+      );
+
+      if (item) showGiftDetail(item);
+      return;
+    }
+
     const contractPick = target.closest("[data-contract-pick]");
+
     if (contractPick) {
       toggleContractItem(contractPick.dataset.contractPick);
       return;
@@ -1260,11 +1999,13 @@
     }
 
     if (target.closest("[data-contract-clear]")) {
-      clearContractSelection();
+      contractSelection.clear();
+      renderInventoryViews();
       return;
     }
 
     const sell = target.closest("[data-sell]");
+
     if (sell) {
       sellItem(sell.dataset.sell);
       return;
@@ -1308,7 +2049,8 @@
     }
 
     const nav = target.closest("[data-page]");
-    if (nav) {
+
+    if (nav && nav.classList.contains("nav-item")) {
       setActiveNav(nav);
 
       if (nav.dataset.page === "profile") {
@@ -1321,10 +2063,41 @@
     }
   });
 
+  // СИНХРОНИЗАЦИЯ ВКЛАДОК
+
+  window.addEventListener("storage", event => {
+    if (event.key === STORE.coins) {
+      const value = Number(event.newValue);
+
+      if (Number.isFinite(value) && value >= 0) {
+        coins = value;
+        renderCoins();
+      }
+    }
+
+    if (event.key === STORE.inventory) {
+      try {
+        const value = JSON.parse(event.newValue || "[]");
+
+        if (Array.isArray(value)) {
+          inventory = value;
+          renderInventoryViews();
+        }
+      } catch (_) {}
+    }
+  });
+
+  // ЗАПУСК
+
   updateCoins();
 
-  if (localStorage.getItem("daily_bonus") === new Date().toDateString()) {
+  if (
+    localStorage.getItem("daily_bonus") === new Date().toDateString()
+  ) {
     const dailyButton = $("dailyBonus");
     if (dailyButton) dailyButton.textContent = "Получено ✓";
   }
+
+  loadTelegramGifts();
+
 })();
