@@ -15,10 +15,32 @@
   tg?.ready();
   tg?.expand();
 
-  let coins = Number(localStorage.getItem("lucky_coins"));
+  const STORE = {
+    coins: "lucky_coins",
+    power: "mine_power",
+    inventory: "lucky_inventory_v2",
+    caseDaily: "lucky_case_daily",
+    crystalCooldown: "lucky_crystal_cooldown",
+    mineReadyAt: "lucky_mine_ready_at",
+    mineLevel: "lucky_mine_level"
+  };
+
+  let coins = Number(localStorage.getItem(STORE.coins));
   if (!Number.isFinite(coins) || coins < 0) coins = 500;
 
-  let power = Number(localStorage.getItem("mine_power")) || 1;
+  let power = Math.max(1, Number(localStorage.getItem(STORE.power)) || 1);
+  let mineLevel = Math.max(0, Number(localStorage.getItem(STORE.mineLevel)) || 0);
+  let mineReadyAt = Math.max(0, Number(localStorage.getItem(STORE.mineReadyAt)) || 0);
+  let crystalCooldownUntil = Math.max(0, Number(localStorage.getItem(STORE.crystalCooldown)) || 0);
+
+  let inventory = [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORE.inventory) || "[]");
+    if (Array.isArray(parsed)) inventory = parsed;
+  } catch (_) {
+    inventory = [];
+  }
+
   let currentGame = "";
   let timer = null;
   let memory = [];
@@ -29,10 +51,81 @@
   let found = 0;
   let reactionStart = 0;
   let reactionReady = false;
+  let caseBusy = false;
+
+  const normalItems = {
+    bear: { id: "bear", name: "Мишка", emoji: "🧸", value: 15, rarity: "Обычный", nft: false },
+    bouquet: { id: "bouquet", name: "Букет", emoji: "💐", value: 25, rarity: "Обычный", nft: false },
+    cake: { id: "cake", name: "Тортик", emoji: "🎂", value: 50, rarity: "Редкий", nft: false },
+    ring: { id: "ring", name: "Кольцо", emoji: "💍", value: 100, rarity: "Эпический", nft: false },
+    star: { id: "star", name: "Звёздный сувенир", emoji: "🌟", value: 75, rarity: "Редкий", nft: false },
+    heart: { id: "heart", name: "Сердечко", emoji: "💝", value: 40, rarity: "Обычный", nft: false },
+    balloon: { id: "balloon", name: "Шарик", emoji: "🎈", value: 20, rarity: "Обычный", nft: false },
+    trophy: { id: "trophy", name: "Кубок", emoji: "🏆", value: 150, rarity: "Эпический", nft: false }
+  };
+
+  const nftItems = {
+    nft300: { id: "nft300", name: "NFT «Мини-коллекция»", emoji: "🖼️", value: 300, rarity: "NFT", nft: true },
+    nft500: { id: "nft500", name: "NFT «Лунный кот»", emoji: "🐈", value: 500, rarity: "NFT", nft: true },
+    nft1200: { id: "nft1200", name: "NFT «Золотая роза»", emoji: "🌹", value: 1200, rarity: "NFT", nft: true },
+    nft3000: { id: "nft3000", name: "NFT «Космический мишка»", emoji: "🐻‍❄️", value: 3000, rarity: "NFT", nft: true },
+    nft7500: { id: "nft7500", name: "NFT «Королевский кубок»", emoji: "👑", value: 7500, rarity: "NFT", nft: true },
+    nft15000: { id: "nft15000", name: "NFT «Звёздный дракон»", emoji: "🐉", value: 15000, rarity: "NFT", nft: true },
+    nft40000: { id: "nft40000", name: "NFT «Космический феникс»", emoji: "🔥", value: 40000, rarity: "NFT", nft: true },
+    nft80000: { id: "nft80000", name: "NFT «Корона галактики»", emoji: "💎", value: 80000, rarity: "NFT", nft: true },
+    nft150324: { id: "nft150324", name: "NFT «Абсолютная редкость»", emoji: "🌌", value: 150324, rarity: "Легендарный NFT", nft: true }
+  };
+
+  const cases = [
+    {
+      id: "daily", name: "Ежедневный", price: 0, emoji: "🎁",
+      note: "Бесплатно · 1 раз в сутки",
+      drops: [["balloon", 2600], ["bear", 2200], ["heart", 1800], ["bouquet", 1500], ["cake", 900], ["star", 700], ["ring", 300]]
+    },
+    {
+      id: "starter", name: "Начальный", price: 29, emoji: "📦",
+      note: "Шанс NFT — 1%",
+      drops: [["balloon", 1700], ["bear", 1700], ["heart", 1500], ["bouquet", 1400], ["cake", 1300], ["star", 1200], ["ring", 1100], ["nft300", 100]]
+    },
+    {
+      id: "silver", name: "Серебряный", price: 99, emoji: "🥈",
+      note: "Больше редких подарков",
+      drops: [["bear", 1400], ["bouquet", 1300], ["cake", 1300], ["ring", 1100], ["star", 1000], ["trophy", 1000], ["nft300", 1700], ["nft500", 900], ["nft1200", 300]]
+    },
+    {
+      id: "gold", name: "Золотой", price: 299, emoji: "🥇",
+      note: "Коллекционные NFT",
+      drops: [["cake", 700], ["ring", 700], ["trophy", 900], ["nft300", 2500], ["nft500", 2200], ["nft1200", 1700], ["nft3000", 1000], ["nft7500", 300]]
+    },
+    {
+      id: "diamond", name: "Алмазный", price: 999, emoji: "💎",
+      note: "Ценные NFT",
+      drops: [["ring", 500], ["trophy", 500], ["nft500", 1500], ["nft1200", 2200], ["nft3000", 2500], ["nft7500", 1700], ["nft15000", 900], ["nft40000", 200]]
+    },
+    {
+      id: "elite", name: "Элитный", price: 4999, emoji: "🔮",
+      note: "Очень редкие коллекции",
+      drops: [["nft1200", 800], ["nft3000", 1800], ["nft7500", 2600], ["nft15000", 2500], ["nft40000", 1500], ["nft80000", 700], ["nft150324", 100]]
+    },
+    {
+      id: "legend", name: "Легендарный", price: 9999, emoji: "👑",
+      note: "Шанс на легендарный NFT",
+      drops: [["nft3000", 900], ["nft7500", 1800], ["nft15000", 2600], ["nft40000", 2600], ["nft80000", 1600], ["nft150324", 500]]
+    },
+    {
+      id: "royal", name: "Королевский", price: 25000, emoji: "🏆",
+      note: "Только NFT · главный приз 150 324",
+      drops: [["nft7500", 2200], ["nft15000", 2500], ["nft40000", 2500], ["nft80000", 2000], ["nft150324", 800]]
+    }
+  ];
 
   function save() {
-    localStorage.setItem("lucky_coins", coins);
-    localStorage.setItem("mine_power", power);
+    localStorage.setItem(STORE.coins, String(coins));
+    localStorage.setItem(STORE.power, String(power));
+    localStorage.setItem(STORE.mineLevel, String(mineLevel));
+    localStorage.setItem(STORE.mineReadyAt, String(mineReadyAt));
+    localStorage.setItem(STORE.crystalCooldown, String(crystalCooldownUntil));
+    localStorage.setItem(STORE.inventory, JSON.stringify(inventory));
   }
 
   function updateCoins() {
@@ -47,26 +140,36 @@
     el.textContent = message;
     el.classList.add("show");
     clearTimeout(toast.timeout);
-    toast.timeout = setTimeout(() => el.classList.remove("show"), 2000);
+    toast.timeout = setTimeout(() => el.classList.remove("show"), 2200);
   }
 
   function reward(amount) {
     coins += amount;
     updateCoins();
-    toast("+" + amount + " монет 🪙");
+    toast("+" + amount.toLocaleString("ru-RU") + " монет 🪙");
+  }
+
+  function clearGameTimer() {
+    if (timer !== null) {
+      clearTimeout(timer);
+      clearInterval(timer);
+      timer = null;
+    }
   }
 
   function open(title, html) {
-    clearTimeout(timer);
+    clearGameTimer();
     currentGame = title;
+    caseBusy = false;
     content.innerHTML = `<h2>${title}</h2>${html}`;
     modal.classList.add("show");
   }
 
   function close() {
-    clearTimeout(timer);
+    clearGameTimer();
     currentGame = "";
     reactionReady = false;
+    caseBusy = false;
     modal.classList.remove("show");
   }
 
@@ -114,6 +217,8 @@
 
       if (count >= 12) {
         clearInterval(timer);
+        timer = null;
+
         const final = Array.from({ length: 3 }, () =>
           symbols[Math.floor(Math.random() * symbols.length)]
         );
@@ -168,18 +273,24 @@
     if (memory[a] === memory[b]) {
       document.querySelectorAll(`[data-memory="${a}"],[data-memory="${b}"]`)
         .forEach(el => el.disabled = true);
+
       selected = [];
       matched++;
-      $("memoryScore").textContent = `Найдено: ${matched} / 6`;
+
+      const score = $("memoryScore");
+      if (score) score.textContent = `Найдено: ${matched} / 6`;
 
       if (matched === 6) reward(60);
     } else {
       locked = true;
+
       timer = setTimeout(() => {
         const first = document.querySelector(`[data-memory="${a}"]`);
         const second = document.querySelector(`[data-memory="${b}"]`);
+
         if (first) first.textContent = "?";
         if (second) second.textContent = "?";
+
         selected = [];
         locked = false;
       }, 800);
@@ -190,6 +301,37 @@
   function crystalGame() {
     found = 0;
     gems = [];
+
+    const remaining = crystalCooldownUntil - Date.now();
+
+    if (remaining > 0) {
+      open("💎 Кристаллы", `
+        <p>Раунд завершён после неправильного выбора.</p>
+        <div style="font-size:54px;text-align:center;padding:12px">⏳</div>
+        <p style="text-align:center">Новая игра будет доступна через:</p>
+        <h2 id="crystalCooldownText" style="text-align:center">${formatTime(remaining)}</h2>
+      `);
+
+      timer = setInterval(() => {
+        const left = crystalCooldownUntil - Date.now();
+        const label = $("crystalCooldownText");
+        if (!label) return;
+
+        if (left <= 0) {
+          clearInterval(timer);
+          timer = null;
+          label.textContent = "Можно играть!";
+
+          setTimeout(() => {
+            if (currentGame === "💎 Кристаллы") crystalGame();
+          }, 500);
+        } else {
+          label.textContent = formatTime(left);
+        }
+      }, 500);
+
+      return;
+    }
 
     while (gems.length < 5) {
       const n = Math.floor(Math.random() * 16);
@@ -207,7 +349,16 @@
     `);
   }
 
+  function formatTime(ms) {
+    const total = Math.max(0, Math.ceil(ms / 1000));
+    const minutes = Math.floor(total / 60);
+    const seconds = total % 60;
+    return `${minutes}:${String(seconds).padStart(2, "0")}`;
+  }
+
   function gemClick(index) {
+    if (Date.now() < crystalCooldownUntil) return;
+
     const cell = document.querySelector(`[data-gem="${index}"]`);
     if (!cell || cell.disabled) return;
 
@@ -216,41 +367,327 @@
     if (gems.includes(index)) {
       cell.textContent = "💎";
       found++;
-      $("gemScore").textContent = `Найдено: ${found} / 5`;
-      if (found === 5) reward(80);
+
+      const score = $("gemScore");
+      if (score) score.textContent = `Найдено: ${found} / 5`;
+
+      if (found === 5) {
+        reward(80);
+        document.querySelectorAll("[data-gem]").forEach(el => el.disabled = true);
+        toast("Все кристаллы найдены! 🎉");
+      }
     } else {
       cell.textContent = "·";
+      document.querySelectorAll("[data-gem]").forEach(el => el.disabled = true);
+
+      crystalCooldownUntil = Date.now() + 5 * 60 * 1000;
+      save();
+
+      toast("Неверно! Игра закрывается на 5 минут.");
+
+      timer = setTimeout(() => {
+        if (currentGame === "💎 Кристаллы") close();
+      }, 650);
     }
   }
 
   // КЕЙСЫ
+  function injectCaseStyles() {
+    if ($("luckyCaseStyles")) return;
+
+    const style = document.createElement("style");
+    style.id = "luckyCaseStyles";
+
+    style.textContent = `
+      .lc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:12px 0}
+      .lc-card{border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:12px 8px;background:rgba(255,255,255,.055);color:inherit;text-align:center;min-width:0}
+      .lc-card:disabled{opacity:.45}
+      .lc-card .lc-icon{font-size:32px;display:block;margin-bottom:5px}
+      .lc-card b{display:block;font-size:14px}
+      .lc-card small{display:block;opacity:.72;margin-top:4px;font-size:11px}
+      .lc-row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+      .lc-secondary{margin:5px 0;padding:9px 12px;border-radius:10px}
+      .lc-muted{opacity:.72;font-size:12px}
+      .lc-item{display:flex;align-items:center;gap:9px;padding:10px;border-radius:12px;background:rgba(255,255,255,.055);margin:7px 0}
+      .lc-item-icon{font-size:30px;width:38px;text-align:center}
+      .lc-item-info{flex:1;min-width:0}
+      .lc-item-info b{display:block;font-size:13px}
+      .lc-item-info small{opacity:.7;font-size:11px}
+      .lc-sell{padding:8px 10px;white-space:nowrap}
+      .lc-stage{overflow:hidden;position:relative;border-radius:15px;padding:15px 0;margin:12px 0;background:rgba(0,0,0,.18);min-height:104px}
+      .lc-chest{font-size:76px;text-align:center;transition:transform .65s ease,opacity .65s ease;line-height:1.2}
+      .lc-chest.fly{transform:translateY(-150px) scale(.55) rotate(-12deg);opacity:0}
+      .lc-ribbon-wrap{overflow:hidden;position:relative;margin:10px 0;border-radius:12px;opacity:0;transform:translateY(45px);transition:opacity .5s ease,transform .5s ease}
+      .lc-ribbon-wrap.show{opacity:1;transform:translateY(0)}
+      .lc-ribbon{display:flex;gap:7px;width:max-content;transform:translateX(0);will-change:transform;padding:10px 0}
+      .lc-ribbon.spinning{transition:transform 5.2s cubic-bezier(.08,.72,.12,1)}
+      .lc-prize-card{width:72px;height:76px;flex:0 0 72px;border-radius:11px;background:rgba(255,255,255,.09);display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.1)}
+      .lc-prize-card span{font-size:27px}
+      .lc-prize-card small{font-size:9px;opacity:.8;max-width:68px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .lc-pointer{height:0;width:0;margin:auto;border-left:9px solid transparent;border-right:9px solid transparent;border-top:12px solid #f5c451;position:relative;z-index:2}
+      .lc-win{display:none;text-align:center;padding:12px;border-radius:14px;background:rgba(255,210,90,.1);border:1px solid rgba(255,210,90,.3)}
+      .lc-win.show{display:block;animation:lcPop .45s ease}
+      .lc-win .lc-win-icon{font-size:58px}
+      @keyframes lcPop{0%{transform:scale(.7);opacity:0}100%{transform:scale(1);opacity:1}}
+      .lc-result-note{text-align:center;min-height:20px;font-size:13px;opacity:.8}
+      .lc-tabs{display:flex;gap:7px;margin:10px 0}
+      .lc-tabs button{flex:1;padding:9px 5px}
+      @media(max-width:360px){.lc-grid{gap:6px}.lc-card{padding:10px 5px}}
+    `;
+
+    document.head.appendChild(style);
+  }
+
   function caseGame() {
+    injectCaseStyles();
+
+    const dailyUsed = localStorage.getItem(STORE.caseDaily) === new Date().toDateString();
+
     open("🎁 Кейсы", `
-      <p>Открой подарок и получи случайную награду!</p>
-      <div id="gift" style="font-size:85px;text-align:center;padding:20px">🎁</div>
-      <p id="giftResult" style="text-align:center">Внутри сюрприз!</p>
-      ${actionButton("ОТКРЫТЬ")}
+      <div class="lc-row">
+        <p style="margin:0">Твоя коллекция сюрпризов</p>
+        <b>🪙 ${coins.toLocaleString("ru-RU")}</b>
+      </div>
+      <div class="lc-tabs">
+        <button class="lc-secondary" data-case-tab="shop">КЕЙСЫ</button>
+        <button class="lc-secondary" data-case-tab="inventory">ИНВЕНТАРЬ (${inventory.length})</button>
+      </div>
+      <div id="casePage">${caseShopHtml(dailyUsed)}</div>
     `);
   }
 
-  function openCase() {
-    const btn = $("gameAction");
-    if (!btn || btn.disabled) return;
-    btn.disabled = true;
+  function caseShopHtml(dailyUsed) {
+    return `
+      <p class="lc-muted">Открывай кейсы за игровые монеты. Подарки остаются в твоём инвентаре.</p>
+      <div class="lc-grid">
+        ${cases.map(c => {
+          const disabled = c.id === "daily" && dailyUsed;
+          const price = c.price === 0
+            ? (disabled ? "Уже открыт сегодня" : "БЕСПЛАТНО")
+            : c.price.toLocaleString("ru-RU") + " 🪙";
 
-    $("gift").textContent = "✨";
-    $("giftResult").textContent = "Открываем...";
+          return `
+            <button class="lc-card" data-case-open="${c.id}" ${disabled ? "disabled" : ""}>
+              <span class="lc-icon">${c.emoji}</span>
+              <b>${c.name}</b>
+              <small>${price}</small>
+              <small>${c.note}</small>
+            </button>
+          `;
+        }).join("")}
+      </div>
+      <p class="lc-muted">Бесплатный кейс обновляется раз в сутки по местному времени устройства.</p>
+    `;
+  }
+
+  function inventoryHtml() {
+    if (!inventory.length) {
+      return `<p style="text-align:center;padding:24px 8px">🎒 Инвентарь пока пуст.<br><small class="lc-muted">Открой первый кейс!</small></p>`;
+    }
+
+    const total = inventory.reduce((sum, item) => sum + (Number(item.value) || 0), 0);
+
+    return `
+      <div class="lc-row">
+        <p>Предметов: <b>${inventory.length}</b></p>
+        <p>Стоимость: <b>${total.toLocaleString("ru-RU")} 🪙</b></p>
+      </div>
+      ${inventory.map(item => `
+        <div class="lc-item">
+          <span class="lc-item-icon">${item.emoji || "🎁"}</span>
+          <div class="lc-item-info">
+            <b>${escapeHtml(item.name || "Подарок")}</b>
+            <small>${escapeHtml(item.rarity || "Обычный")} · ${Number(item.value || 0).toLocaleString("ru-RU")} монет</small>
+          </div>
+          <button class="lc-sell" data-sell="${escapeHtml(item.uid)}">Продать</button>
+        </div>
+      `).join("")}
+      <p class="lc-muted">Продажа удаляет предмет из инвентаря и начисляет его стоимость.</p>
+    `;
+  }
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, char => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    })[char]);
+  }
+
+  function showCasePage(page) {
+    const target = $("casePage");
+    if (!target) return;
+
+    if (page === "inventory") {
+      target.innerHTML = inventoryHtml();
+    } else {
+      const used = localStorage.getItem(STORE.caseDaily) === new Date().toDateString();
+      target.innerHTML = caseShopHtml(used);
+    }
+  }
+
+  function choosePrize(caseData) {
+    const total = caseData.drops.reduce((sum, entry) => sum + entry[1], 0);
+    let roll = Math.random() * total;
+
+    for (const [id, weight] of caseData.drops) {
+      roll -= weight;
+      if (roll < 0) return normalItems[id] || nftItems[id];
+    }
+
+    const fallbackId = caseData.drops[caseData.drops.length - 1][0];
+    return normalItems[fallbackId] || nftItems[fallbackId];
+  }
+
+  function openSelectedCase(caseId) {
+    const caseData = cases.find(c => c.id === caseId);
+    if (!caseData || caseBusy) return;
+
+    if (caseData.id === "daily" &&
+        localStorage.getItem(STORE.caseDaily) === new Date().toDateString()) {
+      return toast("Бесплатный кейс уже открыт сегодня!");
+    }
+
+    if (coins < caseData.price) return toast("Недостаточно монет!");
+
+    if (caseData.price > 0) {
+      coins -= caseData.price;
+      updateCoins();
+    } else {
+      localStorage.setItem(STORE.caseDaily, new Date().toDateString());
+    }
+
+    caseBusy = true;
+    showCaseAnimation(caseData);
+  }
+
+  function showCaseAnimation(caseData) {
+    const page = $("casePage");
+    if (!page) return;
+
+    page.innerHTML = `
+      <p style="text-align:center;margin:4px 0 8px">${caseData.emoji} ${caseData.name}</p>
+      <div class="lc-stage">
+        <div id="caseChest" class="lc-chest">${caseData.emoji === "🎁" ? "🎁" : "📦"}</div>
+      </div>
+      <p id="caseAnimationText" class="lc-result-note">Кейс открывается...</p>
+      <div id="caseRibbonWrap" class="lc-ribbon-wrap">
+        <div class="lc-pointer"></div>
+        <div style="overflow:hidden">
+          <div id="caseRibbon" class="lc-ribbon"></div>
+        </div>
+        <div class="lc-pointer" style="transform:rotate(180deg)"></div>
+      </div>
+      <div id="caseWin" class="lc-win">
+        <div id="caseWinIcon" class="lc-win-icon"></div>
+        <b id="caseWinName"></b>
+        <p id="caseWinInfo"></p>
+        <button class="lc-secondary" data-case-tab="inventory">В ИНВЕНТАРЬ</button>
+        <button class="lc-secondary" data-case-tab="shop">ЕЩЁ КЕЙСЫ</button>
+      </div>
+    `;
+
+    const prize = choosePrize(caseData);
+    const allItems = { ...normalItems, ...nftItems };
+    const ribbon = $("caseRibbon");
+    const prizeIndex = 32;
+
+    const sequence = Array.from({ length: 42 }, () => {
+      const keys = Object.keys(allItems);
+      return allItems[keys[Math.floor(Math.random() * keys.length)]];
+    });
+
+    sequence[prizeIndex] = prize;
+
+    ribbon.innerHTML = sequence.map(item => `
+      <div class="lc-prize-card">
+        <span>${item.emoji}</span>
+        <small>${escapeHtml(item.name)}</small>
+      </div>
+    `).join("");
 
     timer = setTimeout(() => {
-      if (currentGame !== "🎁 Кейсы") return;
+      const chest = $("caseChest");
+      const wrap = $("caseRibbonWrap");
+      const label = $("caseAnimationText");
 
-      const prize = [10, 20, 30, 50, 100][Math.floor(Math.random() * 5)];
-      $("gift").textContent = "🎉";
-      $("giftResult").textContent = `Твой приз: ${prize} монет!`;
-      reward(prize);
+      if (!chest || !wrap || currentGame !== "🎁 Кейсы") return;
 
-      if ($("gameAction")) $("gameAction").disabled = false;
-    }, 900);
+      chest.classList.add("fly");
+      if (label) label.textContent = "Ищем твой подарок...";
+
+      timer = setTimeout(() => {
+        if (currentGame !== "🎁 Кейсы") return;
+
+        wrap.classList.add("show");
+
+        const ribbonEl = $("caseRibbon");
+        if (ribbonEl) {
+          const cardWidth = 79;
+          const viewport = ribbonEl.parentElement.clientWidth;
+          const targetX = -(prizeIndex * cardWidth - viewport / 2 + cardWidth / 2);
+
+          requestAnimationFrame(() => {
+            ribbonEl.classList.add("spinning");
+            ribbonEl.style.transform = `translateX(${targetX}px)`;
+          });
+        }
+
+        timer = setTimeout(() => finishCase(prize), 5500);
+      }, 550);
+    }, 650);
+  }
+
+  function finishCase(prize) {
+    const uid = "gift_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+
+    inventory.unshift({
+      ...prize,
+      uid,
+      obtainedAt: Date.now()
+    });
+
+    save();
+
+    const win = $("caseWin");
+    const label = $("caseAnimationText");
+
+    if (label) {
+      label.textContent = prize.nft
+        ? "✨ НЕВЕРОЯТНО! NFT!"
+        : "🎉 ТВОЙ ВЫИГРЫШ!";
+    }
+
+    if ($("caseWinIcon")) $("caseWinIcon").textContent = prize.emoji;
+    if ($("caseWinName")) $("caseWinName").textContent = prize.name;
+
+    if ($("caseWinInfo")) {
+      $("caseWinInfo").textContent =
+        `${prize.rarity} · стоимость при продаже: ${prize.value.toLocaleString("ru-RU")} 🪙`;
+    }
+
+    if (win) win.classList.add("show");
+
+    caseBusy = false;
+    toast(prize.nft ? "Выпал NFT! 💎" : "Подарок добавлен в инвентарь!");
+  }
+
+  function sellItem(uid) {
+    const index = inventory.findIndex(item => item.uid === uid);
+    if (index < 0) return toast("Предмет не найден.");
+
+    const item = inventory[index];
+    const value = Math.max(0, Number(item.value) || 0);
+
+    inventory.splice(index, 1);
+    coins += value;
+
+    updateCoins();
+    showCasePage("inventory");
+
+    toast(`Продано за ${value.toLocaleString("ru-RU")} монет 🪙`);
   }
 
   // РЕАКЦИЯ
@@ -265,59 +702,170 @@
 
     timer = setTimeout(() => {
       if (currentGame !== "⚡ Реакция") return;
+
       reactionReady = true;
       reactionStart = performance.now();
-      $("reactionButton").style.background = "#16a86a";
-      $("reactionButton").textContent = "ЖМИ!";
+
+      const button = $("reactionButton");
+      if (button) {
+        button.style.background = "#16a86a";
+        button.textContent = "ЖМИ!";
+      }
     }, 1500 + Math.random() * 3500);
   }
 
   function reactionClick() {
     if (!reactionReady) {
-      clearTimeout(timer);
-      $("reactionResult").textContent = "Слишком рано! Попробуй снова.";
-      $("reactionButton").disabled = true;
+      clearGameTimer();
+
+      const result = $("reactionResult");
+      const button = $("reactionButton");
+
+      if (result) result.textContent = "Слишком рано! Попробуй снова.";
+      if (button) button.disabled = true;
 
       timer = setTimeout(() => {
         if (currentGame === "⚡ Реакция") reactionGame();
       }, 1000);
+
       return;
     }
 
     reactionReady = false;
+
     const time = Math.round(performance.now() - reactionStart);
-    $("reactionButton").textContent = time + " мс";
-    $("reactionButton").disabled = true;
-    $("reactionResult").textContent = "Твоя реакция: " + time + " мс";
+    const button = $("reactionButton");
+    const result = $("reactionResult");
+
+    if (button) {
+      button.textContent = time + " мс";
+      button.disabled = true;
+    }
+
+    if (result) result.textContent = "Твоя реакция: " + time + " мс";
+
     reward(time < 400 ? 30 : 10);
   }
 
-  // ШАХТА
+  // ШАХТА / КИРКА
+  function mineCooldownMs() {
+    return Math.max(1000, 3000 - mineLevel * 250);
+  }
+
   function mineGame() {
+    const cooldown = mineCooldownMs();
+    const left = Math.max(0, mineReadyAt - Date.now());
+
     open("⛏️ Шахта", `
       <p>Добывай ресурсы и улучшай кирку!</p>
       <div style="font-size:70px;text-align:center;padding:15px">⛏️</div>
       <p class="game-stat"><span>Сила кирки</span><b>${power}</b></p>
-      <p class="game-stat"><span>Награда</span><b>${power * 5} монет</b></p>
-      ${actionButton("ДОБЫВАТЬ")}
-      <button id="upgradeMine">УЛУЧШИТЬ — ${power * 50} 🪙</button>
+      <p class="game-stat"><span>Награда за удар</span><b>${(power * 5).toLocaleString("ru-RU")} монет</b></p>
+      <p class="game-stat"><span>Перезарядка</span><b>${(cooldown / 1000).toFixed(2)} сек.</b></p>
+      <p class="game-stat"><span>Уровень улучшения</span><b>${mineLevel}</b></p>
+      <button id="gameAction" ${left > 0 ? "disabled" : ""}>
+        ${left > 0 ? "ПОДОЖДИ..." : "ДОБЫВАТЬ"}
+      </button>
+      <p id="mineCooldownText" style="text-align:center">
+        ${left > 0 ? "Следующий удар через " + formatTime(left) : "Кирка готова!"}
+      </p>
+      <button id="upgradeMine">УЛУЧШИТЬ КИРКУ — 5 000 🪙</button>
+      <p class="lc-muted">
+        Каждое улучшение повышает силу и сокращает перезарядку на 0,25 сек.
+        Минимум — 1 секунда.
+      </p>
     `);
+
+    if (left > 0) {
+      timer = setInterval(() => {
+        const remaining = Math.max(0, mineReadyAt - Date.now());
+        const button = $("gameAction");
+        const label = $("mineCooldownText");
+
+        if (label) {
+          label.textContent = remaining > 0
+            ? "Следующий удар через " + formatTime(remaining)
+            : "Кирка готова!";
+        }
+
+        if (remaining <= 0) {
+          if (button) {
+            button.disabled = false;
+            button.textContent = "ДОБЫВАТЬ";
+          }
+
+          clearInterval(timer);
+          timer = null;
+        }
+      }, 200);
+    }
   }
 
   function dig() {
+    if (Date.now() < mineReadyAt) {
+      return toast("Кирка ещё восстанавливается!");
+    }
+
+    mineReadyAt = Date.now() + mineCooldownMs();
+    save();
+
     reward(power * 5);
     toast("Ты добыл ресурсы! ⛏️");
+
+    const button = $("gameAction");
+    const label = $("mineCooldownText");
+
+    if (button) {
+      button.disabled = true;
+      button.textContent = "ПОДОЖДИ...";
+    }
+
+    if (label) {
+      label.textContent = "Следующий удар через " + formatTime(mineReadyAt - Date.now());
+    }
+
+    timer = setInterval(() => {
+      const remaining = Math.max(0, mineReadyAt - Date.now());
+      const currentLabel = $("mineCooldownText");
+      const currentButton = $("gameAction");
+
+      if (currentLabel) {
+        currentLabel.textContent = remaining > 0
+          ? "Следующий удар через " + formatTime(remaining)
+          : "Кирка готова!";
+      }
+
+      if (remaining <= 0) {
+        if (currentButton) {
+          currentButton.disabled = false;
+          currentButton.textContent = "ДОБЫВАТЬ";
+        }
+
+        clearInterval(timer);
+        timer = null;
+      }
+    }, 200);
   }
 
   function upgrade() {
-    const cost = power * 50;
-    if (coins < cost) return toast("Не хватает монет!");
+    const cost = 5000;
+
+    if (coins < cost) {
+      return toast("Для улучшения нужно 5 000 монет!");
+    }
+
+    if (mineCooldownMs() <= 1000) {
+      return toast("Кирка уже достигла максимальной скорости!");
+    }
 
     coins -= cost;
     power++;
+    mineLevel++;
+
     updateCoins();
     mineGame();
-    toast("Кирка улучшена!");
+
+    toast("Кирка улучшена! Перезарядка уменьшена.");
   }
 
   // ЕЖЕДНЕВНЫЙ БОНУС
@@ -330,70 +878,95 @@
 
     localStorage.setItem("daily_bonus", today);
     reward(50);
-    $("dailyBonus").textContent = "Получено ✓";
+
+    const button = $("dailyBonus");
+    if (button) button.textContent = "Получено ✓";
   }
 
   // ПРОФИЛЬ
   function profile() {
     open("👤 Профиль", `
-      <div class="game-stat"><span>Баланс</span><b>${coins} 🪙</b></div>
+      <div class="game-stat"><span>Баланс</span><b>${coins.toLocaleString("ru-RU")} 🪙</b></div>
       <div class="game-stat"><span>Сила кирки</span><b>${power}</b></div>
+      <div class="game-stat"><span>Уровень кирки</span><b>${mineLevel}</b></div>
+      <div class="game-stat"><span>Предметов в инвентаре</span><b>${inventory.length}</b></div>
       <p>Продолжай играть и собирай достижения!</p>
     `);
   }
 
-  // ВСЕ НАЖАТИЯ ОБРАБАТЫВАЮТСЯ ЗДЕСЬ
+  // ОБРАБОТЧИКИ НАЖАТИЙ
   document.addEventListener("click", event => {
-    const game = event.target.closest("[data-game]");
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+
+    const game = target.closest("[data-game]");
     if (game) {
       startGame(game.dataset.game);
       return;
     }
 
-    const mem = event.target.closest("[data-memory]");
+    const mem = target.closest("[data-memory]");
     if (mem) {
       memoryClick(Number(mem.dataset.memory));
       return;
     }
 
-    const gem = event.target.closest("[data-gem]");
+    const gem = target.closest("[data-gem]");
     if (gem) {
       gemClick(Number(gem.dataset.gem));
       return;
     }
 
-    if (event.target.closest("#gameAction")) {
+    const caseTab = target.closest("[data-case-tab]");
+    if (caseTab) {
+      showCasePage(caseTab.dataset.caseTab);
+      return;
+    }
+
+    const caseOpen = target.closest("[data-case-open]");
+    if (caseOpen) {
+      openSelectedCase(caseOpen.dataset.caseOpen);
+      return;
+    }
+
+    const sell = target.closest("[data-sell]");
+    if (sell) {
+      sellItem(sell.dataset.sell);
+      return;
+    }
+
+    if (target.closest("#gameAction")) {
       if (currentGame === "🎰 Слоты") spin();
-      else if (currentGame === "🎁 Кейсы") openCase();
       else if (currentGame === "⛏️ Шахта") dig();
       return;
     }
 
-    if (event.target.closest("#upgradeMine")) {
+    if (target.closest("#upgradeMine")) {
       upgrade();
       return;
     }
 
-    if (event.target.closest("#reactionButton")) {
+    if (target.closest("#reactionButton")) {
       reactionClick();
       return;
     }
 
-    if (event.target.closest("#dailyBonus")) {
+    if (target.closest("#dailyBonus")) {
       dailyBonus();
       return;
     }
 
-    if (event.target.closest("#close") || event.target === modal) {
+    if (target.closest("#close") || target === modal) {
       close();
       return;
     }
 
-    const nav = event.target.closest("[data-page]");
+    const nav = target.closest("[data-page]");
     if (nav) {
       document.querySelectorAll(".nav-item").forEach(el =>
         el.classList.remove("active")
       );
+
       nav.classList.add("active");
 
       if (nav.dataset.page === "profile") profile();
@@ -404,6 +977,7 @@
   updateCoins();
 
   if (localStorage.getItem("daily_bonus") === new Date().toDateString()) {
-    $("dailyBonus").textContent = "Получено ✓";
+    const dailyButton = $("dailyBonus");
+    if (dailyButton) dailyButton.textContent = "Получено ✓";
   }
 })();
