@@ -5,11 +5,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <meta name="theme-color" content="#080b18">
+
   <title>Lucky Games</title>
-  <link rel="stylesheet" href="style.css?v=13">
+
+  <link rel="stylesheet" href="style.css?v=14">
+
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
+
 <body>
+
+  <!-- СНЕГ -->
   <div class="snowfall" aria-hidden="true">
     <span>❄</span><span>❅</span><span>❆</span>
     <span>❄</span><span>❅</span><span>❆</span>
@@ -21,95 +27,168 @@
     <span>❄</span><span>❅</span><span>❆</span>
   </div>
 
+  <!-- ШАПКА -->
   <header class="topbar">
     <div class="brand">
       <div class="brand-icon">✦</div>
+
       <div>
         <div class="brand-name">LUCKY GAMES</div>
         <div class="brand-subtitle">ТВОЯ ИГРОВАЯ ВСЕЛЕННАЯ</div>
       </div>
     </div>
-    <div class="balance">🪙 <span id="coins">500</span></div>
+
+    <div class="balance">
+      🪙 <span id="coins">500</span>
+    </div>
   </header>
 
   <main>
+
+    <!-- ГЛАВНЫЙ БАННЕР -->
     <section class="hero">
       <div class="hero-label">❄ ЗИМНЯЯ ИГРОВАЯ ЗОНА</div>
+
       <h1>Играй. <span>Побеждай.</span></h1>
-      <p>Выбирай игру и проверь свою удачу!</p>
+
+      <p>Выбирай игру, собирай подарки и создавай свою коллекцию!</p>
+
       <div class="hero-bottom">
-        <div><strong>6</strong><small>ИГР</small></div>
-        <div><strong>∞</strong><small>ВОЗМОЖНОСТЕЙ</small></div>
-        <div><strong>500</strong><small>СТАРТОВЫХ МОНЕТ</small></div>
+        <div>
+          <strong>6</strong>
+          <small>ИГР</small>
+        </div>
+
+        <div>
+          <strong>∞</strong>
+          <small>ВОЗМОЖНОСТЕЙ</small>
+        </div>
+
+        <div>
+          <strong>500</strong>
+          <small>СТАРТОВЫХ МОНЕТ</small>
+        </div>
       </div>
     </section>
 
+    <!-- ИГРЫ -->
     <section class="section-heading">
       <div>
         <span class="section-kicker">ВЫБИРАЙ СВОЁ</span>
         <h2>Игры</h2>
       </div>
+
       <span class="game-count">06 / 06</span>
     </section>
 
     <section class="games-grid">
+
       <button class="game-card purple" data-game="slots">
         <span class="game-icon">🎰</span>
-        <span class="game-info"><strong>Слоты</strong><small>Испытай удачу</small></span>
+        <span class="game-info">
+          <strong>Слоты</strong>
+          <small>Испытай удачу</small>
+        </span>
         <span class="game-arrow">↗</span>
       </button>
+
       <button class="game-card blue" data-game="plums">
         <span class="game-icon">🧠</span>
-        <span class="game-info"><strong>Память</strong><small>Найди все пары</small></span>
+        <span class="game-info">
+          <strong>Память</strong>
+          <small>Найди все пары</small>
+        </span>
         <span class="game-arrow">↗</span>
       </button>
+
       <button class="game-card green" data-game="mines">
         <span class="game-icon">💎</span>
-        <span class="game-info"><strong>Кристаллы</strong><small>Собери коллекцию</small></span>
+        <span class="game-info">
+          <strong>Кристаллы</strong>
+          <small>Собери коллекцию</small>
+        </span>
         <span class="game-arrow">↗</span>
       </button>
+
       <button class="game-card orange" data-game="cases">
         <span class="game-icon">🎁</span>
-        <span class="game-info"><strong>Кейсы</strong><small>Открой подарок</small></span>
+        <span class="game-info">
+          <strong>Кейсы</strong>
+          <small>Открой подарок</small>
+        </span>
         <span class="game-arrow">↗</span>
       </button>
+
       <button class="game-card pink" data-game="rocket">
         <span class="game-icon">⚡</span>
-        <span class="game-info"><strong>Реакция</strong><small>Проверь скорость</small></span>
+        <span class="game-info">
+          <strong>Реакция</strong>
+          <small>Проверь скорость</small>
+        </span>
         <span class="game-arrow">↗</span>
       </button>
+
       <button class="game-card cyan" data-game="pickaxe">
         <span class="game-icon">⛏️</span>
-        <span class="game-info"><strong>Шахта</strong><small>Добывай ресурсы</small></span>
+        <span class="game-info">
+          <strong>Шахта</strong>
+          <small>Добывай ресурсы</small>
+        </span>
         <span class="game-arrow">↗</span>
       </button>
+
     </section>
 
+    <!-- ЕЖЕДНЕВНЫЙ БОНУС -->
     <section class="daily-card">
       <div class="daily-icon">🎁</div>
+
       <div class="daily-info">
         <strong>Ежедневный бонус</strong>
         <small>Заглядывай каждый день!</small>
       </div>
+
       <button id="dailyBonus">Забрать</button>
     </section>
+
   </main>
 
+  <!-- НИЖНЕЕ МЕНЮ -->
   <nav class="bottom-nav">
-    <button class="nav-item active" data-page="home">⌂<small>Главная</small></button>
-    <button class="nav-item" data-page="inventory">🎒<small>Инвентарь</small></button>
-    <button class="nav-item" data-page="profile">◉<small>Профиль</small></button>
+
+    <button class="nav-item active" data-page="home">
+      ⌂
+      <small>Главная</small>
+    </button>
+
+    <button class="nav-item" data-page="inventory">
+      🎒
+      <small>Инвентарь</small>
+    </button>
+
+    <button class="nav-item" data-page="profile">
+      ◉
+      <small>Профиль</small>
+    </button>
+
   </nav>
 
+  <!-- ОКНО ИГРЫ -->
   <div class="modal" id="modal">
     <div class="modal-window">
+
       <button class="modal-close" id="close">✕</button>
+
       <div id="modalContent"></div>
+
     </div>
   </div>
 
+  <!-- УВЕДОМЛЕНИЯ -->
   <div class="toast" id="toast"></div>
 
-  <script src="game.js?v=11" defer></script>
+  <!-- ИГРОВОЙ JAVASCRIPT -->
+  <script src="game.js?v=14" defer></script>
+
 </body>
 </html>
