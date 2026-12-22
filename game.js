@@ -1,4 +1,3 @@
-
 (() => {
   "use strict";
 
@@ -235,10 +234,39 @@
     }
   }
 
-  function imageHtml(url, emoji, className = "gift-image") {
+  function normalizeStickerType(type) {
+    const value = String(type || "static").toLowerCase();
+    if (value.includes("video") || value.includes("webm")) return "video";
+    if (value.includes("tgs") || value.includes("animated") || value.includes("lottie")) {
+      return "animated";
+    }
+    return "static";
+  }
+
+  function imageHtml(url, emoji, className = "gift-image", stickerType = "static") {
     const safe = safeImageUrl(url);
-    if (!safe) {
-      return `<span class="${className}">${escapeHtml(emoji || "🎁")}</span>`;
+    const fallback = escapeHtml(emoji || "🎁");
+    if (!safe) return `<span class="${className}">${fallback}</span>`;
+
+    const type = normalizeStickerType(stickerType);
+
+    if (type === "video") {
+      return `
+        <video class="${className} lc-gift-video" autoplay muted loop playsinline preload="metadata">
+          <source src="${escapeHtml(safe)}" type="video/webm">
+        </video>
+      `;
+    }
+
+    if (type === "animated") {
+      return `
+        <span
+          class="${className} lc-tgs"
+          data-tgs-url="${escapeHtml(safe)}"
+          data-tgs-emoji="${fallback}"
+          aria-label="Анимированный подарок"
+        >${fallback}</span>
+      `;
     }
 
     return `
@@ -250,6 +278,105 @@
         onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'🎁',className:'${className}'}))"
       >
     `;
+  }
+
+  let lottiePromise = null;
+
+  function loadLottie() {
+    if (window.lottie?.loadAnimation) return Promise.resolve(window.lottie);
+    if (lottiePromise) return lottiePromise;
+
+    lottiePromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js";
+      script.async = true;
+      script.onload = () => window.lottie?.loadAnimation
+        ? resolve(window.lottie)
+        : reject(new Error("Lottie не загрузился"));
+      script.onerror = () => reject(new Error("Не удалось загрузить Lottie"));
+      document.head.appendChild(script);
+    });
+
+    return lottiePromise;
+  }
+
+  async function renderTgs(root = document) {
+    if (!root) return;
+
+    const nodes = [];
+    if (root instanceof Element && root.matches(".lc-tgs:not([data-loaded])")) {
+      nodes.push(root);
+    }
+    if (root.querySelectorAll) {
+      nodes.push(...root.querySelectorAll(".lc-tgs:not([data-loaded])"));
+    }
+
+    for (const node of nodes) {
+      node.dataset.loaded = "1";
+      const url = safeImageUrl(node.dataset.tgsUrl);
+      if (!url) continue;
+
+      try {
+        const response = await fetch(url, { cache: "force-cache" });
+        if (!response.ok) throw new Error("Ошибка загрузки TGS: " + response.status);
+
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        let jsonText;
+
+        if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+          if (!("DecompressionStream" in window)) {
+            throw new Error("Браузер не поддерживает распаковку TGS");
+          }
+          const stream = new Blob([bytes]).stream().pipeThrough(
+            new DecompressionStream("gzip")
+          );
+          jsonText = await new Response(stream).text();
+        } else {
+          jsonText = new TextDecoder().decode(bytes);
+        }
+
+        const animationData = JSON.parse(jsonText);
+        const lottie = await loadLottie();
+        if (!node.isConnected) continue;
+
+        node.textContent = "";
+        lottie.loadAnimation({
+          container: node,
+          renderer: "svg",
+          loop: true,
+          autoplay: true,
+          animationData
+        });
+      } catch (error) {
+        console.warn("Не удалось показать анимированный подарок:", error);
+        node.textContent = node.dataset.tgsEmoji || "🎁";
+        node.classList.add("lc-tgs-fallback");
+      }
+    }
+  }
+
+  function startMediaObserver() {
+    if (!("MutationObserver" in window) || !document.body) return;
+
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        record.addedNodes.forEach(node => {
+          if (node instanceof Element) {
+            renderTgs(node);
+            node.querySelectorAll?.("video.lc-gift-video").forEach(video => {
+              video.play?.().catch(() => {});
+            });
+          }
+        });
+      }
+    });
+
+    observer.observe(document.body, { childList: true, subtree: true });
+    renderTgs(document);
+
+    document.querySelectorAll("video.lc-gift-video").forEach(video => {
+      video.play?.().catch(() => {});
+    });
   }
 
   function giftFromApi(raw) {
@@ -267,7 +394,7 @@
       rarity: "Подарок Telegram",
       telegramGift: true,
       stickerUrl: safeImageUrl(raw.sticker_url),
-      stickerType: raw.sticker_type || "static",
+      stickerType: normalizeStickerType(raw.sticker_type || "static"),
       upgradeStars: raw.upgrade_stars ?? null,
       totalCount: raw.total_count ?? null,
       remainingCount: raw.remaining_count ?? null
@@ -298,10 +425,6 @@
       telegramGifts = data.gifts
         .map(giftFromApi)
         .filter(gift => gift.telegramId);
-
-      if (!telegramGifts.length) {
-        throw new Error("Каталог подарков пуст.");
-      }
 
       giftsLoading = false;
       renderInventoryViews();
@@ -334,7 +457,7 @@
 
   function itemVisual(item, className = "lc-item-icon") {
     if (item?.telegramGift && item.stickerUrl) {
-      return imageHtml(item.stickerUrl, item.emoji, className);
+      return imageHtml(item.stickerUrl, item.emoji, className, item.stickerType);
     }
 
     return `<span class="${className}">${escapeHtml(item?.emoji || "🎁")}</span>`;
@@ -917,6 +1040,66 @@
         font-size:10px;
         background:#20283b
       }
+      .lc-tgs{
+        display:inline-flex;
+        align-items:center;
+        justify-content:center;
+        overflow:hidden;
+        vertical-align:middle;
+      }
+      .lc-tgs svg{width:100%;height:100%;display:block}
+      .lc-tgs-fallback{font-size:inherit}
+      .lc-gift-video{object-fit:contain;background:transparent}
+      .lc-item-icon.lc-tgs,.lc-item-icon.lc-gift-video{width:42px;height:42px;flex:0 0 42px}
+      .gift-detail-image.lc-tgs,.gift-detail-image.lc-gift-video{width:170px;height:170px}
+      .lc-prize-image.lc-tgs,.lc-prize-image.lc-gift-video{width:38px;height:38px}
+      .lc-win-image.lc-tgs,.lc-win-image.lc-gift-video{width:110px;height:110px}
+      .lc-card{
+        position:relative;
+        overflow:hidden;
+        background:linear-gradient(145deg,rgba(58,68,105,.95),rgba(15,20,38,.98));
+        box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 7px 16px rgba(0,0,0,.22);
+        transform:translateZ(0);
+        transition:transform .18s ease,box-shadow .18s ease;
+      }
+      .lc-card:before{
+        content:"";
+        position:absolute;
+        inset:0;
+        pointer-events:none;
+        background:linear-gradient(135deg,rgba(255,255,255,.13),transparent 42%,rgba(0,0,0,.12));
+      }
+      .lc-card:active{transform:scale(.97)}
+      .lc-card .lc-icon{
+        position:relative;
+        display:flex;
+        align-items:center;
+        justify-content:center;
+        min-height:43px;
+        filter:drop-shadow(0 5px 5px rgba(0,0,0,.35));
+      }
+      .lc-item{
+        background:linear-gradient(110deg,rgba(255,255,255,.10),rgba(255,255,255,.035));
+        border:1px solid rgba(255,255,255,.08);
+        box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 5px 12px rgba(0,0,0,.12);
+      }
+      .lc-item-icon,.gift-detail-image,.lc-prize-image,.lc-win-image{
+        filter:drop-shadow(0 5px 7px rgba(0,0,0,.28));
+      }
+      .lc-gift-detail{
+        border-radius:18px;
+        background:radial-gradient(ellipse at 50% 28%,rgba(116,146,255,.18),transparent 58%);
+      }
+      .lc-gift-detail img,.lc-gift-detail video,.lc-gift-detail .lc-tgs{
+        filter:drop-shadow(0 12px 16px rgba(0,0,0,.38));
+      }
+      .lc-prize-card{
+        background:linear-gradient(145deg,rgba(255,255,255,.14),rgba(255,255,255,.045));
+        box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 4px 9px rgba(0,0,0,.18);
+      }
+      .lc-win{
+        box-shadow:0 8px 25px rgba(255,190,60,.10),inset 0 1px 0 rgba(255,255,255,.1);
+      }
       @media(max-width:360px){
         .lc-grid{gap:6px}
         .lc-card{padding:10px 5px}
@@ -1056,7 +1239,7 @@
     if (!item) return;
 
     const visual = item.telegramGift && item.stickerUrl
-      ? imageHtml(item.stickerUrl, item.emoji, "gift-detail-image")
+      ? imageHtml(item.stickerUrl, item.emoji, "gift-detail-image", item.stickerType)
       : `<div class="emoji">${escapeHtml(item.emoji || "🎁")}</div>`;
 
     open("🎁 Подарок", `
@@ -1129,7 +1312,7 @@
     ribbon.innerHTML = sequence.map(item => `
       <div class="lc-prize-card">
         ${item.telegramGift && item.stickerUrl
-          ? imageHtml(item.stickerUrl, item.emoji, "lc-prize-image")
+          ? imageHtml(item.stickerUrl, item.emoji, "lc-prize-image", item.stickerType)
           : `<span>${escapeHtml(item.emoji)}</span>`
         }
         <small>${escapeHtml(item.name)}</small>
@@ -1190,7 +1373,7 @@
 
     if (icon) {
       icon.innerHTML = prize.telegramGift && prize.stickerUrl
-        ? imageHtml(prize.stickerUrl, prize.emoji, "lc-win-image")
+        ? imageHtml(prize.stickerUrl, prize.emoji, "lc-win-image", prize.stickerType)
         : escapeHtml(prize.emoji || "🎁");
     }
 
@@ -2098,6 +2281,7 @@
     if (dailyButton) dailyButton.textContent = "Получено ✓";
   }
 
+  startMediaObserver();
   loadTelegramGifts();
 
 })();
