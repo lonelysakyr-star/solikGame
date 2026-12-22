@@ -53,6 +53,9 @@
   let reactionReady = false;
   let caseBusy = false;
 
+  // Выбранные предметы для контракта
+  let contractSelection = new Set();
+
   const normalItems = {
     bear: { id: "bear", name: "Мишка", emoji: "🧸", value: 15, rarity: "Обычный", nft: false },
     bouquet: { id: "bouquet", name: "Букет", emoji: "💐", value: 25, rarity: "Обычный", nft: false },
@@ -75,6 +78,8 @@
     nft80000: { id: "nft80000", name: "NFT «Корона галактики»", emoji: "💎", value: 80000, rarity: "NFT", nft: true },
     nft150324: { id: "nft150324", name: "NFT «Абсолютная редкость»", emoji: "🌌", value: 150324, rarity: "Легендарный NFT", nft: true }
   };
+
+  const allItems = { ...normalItems, ...nftItems };
 
   const cases = [
     {
@@ -119,6 +124,8 @@
     }
   ];
 
+  // БАЛАНС И СОХРАНЕНИЯ
+
   function save() {
     localStorage.setItem(STORE.coins, String(coins));
     localStorage.setItem(STORE.power, String(power));
@@ -128,11 +135,39 @@
     localStorage.setItem(STORE.inventory, JSON.stringify(inventory));
   }
 
+  function renderCoins() {
+    document.querySelectorAll("#coins, [data-coins]").forEach(el => {
+      el.textContent = coins.toLocaleString("ru-RU");
+    });
+  }
+
   function updateCoins() {
-    const el = $("coins");
-    if (el) el.textContent = coins.toLocaleString("ru-RU");
+    coins = Math.max(0, Math.floor(Number(coins) || 0));
+    localStorage.setItem(STORE.coins, String(coins));
+    renderCoins();
     save();
   }
+
+  // Синхронизация при изменении баланса в другой вкладке
+  window.addEventListener("storage", event => {
+    if (event.key === STORE.coins) {
+      const value = Number(event.newValue);
+      if (Number.isFinite(value) && value >= 0) {
+        coins = value;
+        renderCoins();
+      }
+    }
+
+    if (event.key === STORE.inventory) {
+      try {
+        const value = JSON.parse(event.newValue || "[]");
+        if (Array.isArray(value)) {
+          inventory = value;
+          renderInventoryViews();
+        }
+      } catch (_) {}
+    }
+  });
 
   function toast(message) {
     const el = $("toast");
@@ -187,6 +222,7 @@
   }
 
   // СЛОТЫ
+
   function slots() {
     open("🎰 Слоты", `
       <p>Собери одинаковые символы!</p>
@@ -198,6 +234,7 @@
 
   function spin() {
     if (coins < 10) return toast("Недостаточно монет!");
+
     coins -= 10;
     updateCoins();
 
@@ -222,6 +259,7 @@
         const final = Array.from({ length: 3 }, () =>
           symbols[Math.floor(Math.random() * symbols.length)]
         );
+
         result.textContent = final.join(" ");
 
         if (final[0] === final[1] && final[1] === final[2]) {
@@ -239,6 +277,7 @@
   }
 
   // ПАМЯТЬ
+
   function memoryGame() {
     const icons = ["🍀", "💎", "🔥", "⭐", "🍒", "👑"];
     memory = [...icons, ...icons].sort(() => Math.random() - 0.5);
@@ -298,6 +337,7 @@
   }
 
   // КРИСТАЛЛЫ
+
   function crystalGame() {
     found = 0;
     gems = [];
@@ -388,7 +428,8 @@
     }
   }
 
-  // СТИЛИ КЕЙСОВ И ИНВЕНТАРЯ
+  // СТИЛИ
+
   function injectCaseStyles() {
     if ($("luckyCaseStyles")) return;
 
@@ -436,12 +477,22 @@
       .inventory-screen .lc-sell,.inventory-screen .lc-secondary{background:#050505;color:white;border:1px solid #444}
       .inventory-screen button:active{transform:scale(.96)}
       @keyframes inventoryAppear{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+
+      .lc-contract{margin:16px 0;padding:14px;border-radius:16px;background:rgba(115,75,210,.13);border:1px solid rgba(160,125,255,.3)}
+      .lc-contract h3{margin:0 0 8px}
+      .lc-contract-pick{padding:7px 10px;border-radius:9px;background:#111;color:#fff;border:1px solid #555;font-size:12px}
+      .lc-contract-pick.active{background:#463080;border-color:#b99aff}
+      .lc-contract-create{width:100%;padding:13px;border-radius:11px;background:#6941c6;color:#fff;border:1px solid #a88aff;font-weight:bold;margin-top:10px}
+      .lc-contract-create:disabled{opacity:.35}
+      .lc-contract-prize{font-size:25px;margin:8px 0}
+      .lc-contract-info{font-size:12px;opacity:.8;line-height:1.5}
       @media(max-width:360px){.lc-grid{gap:6px}.lc-card{padding:10px 5px}}
     `;
     document.head.appendChild(style);
   }
 
   // КЕЙСЫ
+
   function caseGame() {
     injectCaseStyles();
     const dailyUsed = localStorage.getItem(STORE.caseDaily) === new Date().toDateString();
@@ -449,7 +500,7 @@
     open("🎁 Кейсы", `
       <div class="lc-row">
         <p style="margin:0">Твоя коллекция сюрпризов</p>
-        <b>🪙 ${coins.toLocaleString("ru-RU")}</b>
+        <b>🪙 <span data-coins>${coins.toLocaleString("ru-RU")}</span></b>
       </div>
       <div class="lc-tabs">
         <button class="lc-secondary" data-case-tab="shop">КЕЙСЫ</button>
@@ -493,9 +544,167 @@
     })[char]);
   }
 
+  // КОНТРАКТЫ
+
+  function contractTotal() {
+    return inventory
+      .filter(item => contractSelection.has(item.uid))
+      .reduce((sum, item) => sum + Math.max(0, Number(item.value) || 0), 0);
+  }
+
+  function contractCandidates() {
+    const total = contractTotal();
+    const minimum = Math.ceil(total * 1.5);
+
+    return Object.values(allItems).filter(item =>
+      Number(item.value) >= minimum
+    );
+  }
+
+  function contractHtml() {
+    const count = contractSelection.size;
+    const total = contractTotal();
+    const minimum = Math.ceil(total * 1.5);
+    const candidates = count === 10 ? contractCandidates() : [];
+    const possible = candidates.length > 0;
+
+    let preview = "";
+
+    if (possible) {
+      const prize = candidates[Math.floor(Math.random() * candidates.length)];
+      preview = `
+        <div class="lc-contract-prize">
+          ${prize.emoji} ${escapeHtml(prize.name)}
+        </div>
+        <div class="lc-contract-info">
+          Стоимость подарка: ${prize.value.toLocaleString("ru-RU")} монет
+        </div>
+      `;
+    }
+
+    return `
+      <div class="lc-contract">
+        <h3>📜 Контракт обмена</h3>
+        <p class="lc-contract-info">
+          Выбери 10 любых подарков из инвентаря.
+          Игра обменяет их на один более ценный подарок.
+        </p>
+        <div class="lc-contract-info">
+          Выбрано: <b>${count} / 10</b><br>
+          Общая стоимость: <b>${total.toLocaleString("ru-RU")} 🪙</b><br>
+          Минимальная стоимость награды: <b>${minimum.toLocaleString("ru-RU")} 🪙</b>
+        </div>
+        ${count === 10 ? (
+          possible
+            ? `<p class="lc-contract-info">🎁 Возможная награда:</p>${preview}`
+            : `<p class="lc-contract-info">❌ Для этой комбинации пока нет подходящей награды. Выбери подарки меньшей стоимости.</p>`
+        ) : ""}
+        <button class="lc-contract-create" data-contract-create ${count !== 10 || !possible ? "disabled" : ""}>
+          СОЗДАТЬ КОНТРАКТ
+        </button>
+        <button class="lc-secondary" style="width:100%" data-contract-clear>
+          СБРОСИТЬ ВЫБОР
+        </button>
+      </div>
+    `;
+  }
+
+  function toggleContractItem(uid) {
+    const item = inventory.find(entry => entry.uid === uid);
+    if (!item) return;
+
+    if (contractSelection.has(uid)) {
+      contractSelection.delete(uid);
+    } else {
+      if (contractSelection.size >= 10) {
+        return toast("Можно выбрать только 10 подарков!");
+      }
+      contractSelection.add(uid);
+    }
+
+    renderInventoryViews();
+  }
+
+  function clearContractSelection() {
+    contractSelection.clear();
+    renderInventoryViews();
+  }
+
+  function createContract() {
+    if (contractSelection.size !== 10) {
+      return toast("Для контракта нужно выбрать ровно 10 подарков!");
+    }
+
+    const selectedItems = inventory.filter(item =>
+      contractSelection.has(item.uid)
+    );
+
+    if (selectedItems.length !== 10) {
+      contractSelection.clear();
+      renderInventoryViews();
+      return toast("Некоторые предметы уже отсутствуют!");
+    }
+
+    const total = selectedItems.reduce(
+      (sum, item) => sum + Math.max(0, Number(item.value) || 0),
+      0
+    );
+
+    const minimum = Math.ceil(total * 1.5);
+
+    const candidates = Object.values(allItems).filter(item =>
+      Number(item.value) >= minimum
+    );
+
+    if (!candidates.length) {
+      return toast("Нет подходящей награды для этого контракта!");
+    }
+
+    const prize = candidates[Math.floor(Math.random() * candidates.length)];
+
+    const confirmed = window.confirm(
+      "Создать контракт?\n\n" +
+      "Предметов: 10\n" +
+      "Общая стоимость: " + total.toLocaleString("ru-RU") + " монет\n\n" +
+      "Ты получишь один подарок стоимостью не менее " +
+      minimum.toLocaleString("ru-RU") + " монет.\n\n" +
+      "Все выбранные подарки будут обменяны."
+    );
+
+    if (!confirmed) return;
+
+    const selectedUids = new Set(selectedItems.map(item => item.uid));
+
+    // Проверяем наличие каждого предмета перед обменом
+    if (selectedUids.size !== 10 ||
+        inventory.filter(item => selectedUids.has(item.uid)).length !== 10) {
+      return toast("Не удалось проверить предметы. Попробуй ещё раз.");
+    }
+
+    inventory = inventory.filter(item => !selectedUids.has(item.uid));
+
+    inventory.unshift({
+      ...prize,
+      uid: "contract_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8),
+      obtainedAt: Date.now(),
+      fromContract: true
+    });
+
+    contractSelection.clear();
+    save();
+    renderInventoryViews();
+
+    toast("Контракт выполнен! Получен " + prize.name + " 🎉");
+  }
+
+  // ИНВЕНТАРЬ
+
   function inventoryHtml() {
+    const contract = contractHtml();
+
     if (!inventory.length) {
       return `
+        ${contract}
         <div class="lc-empty">
           <div style="font-size:55px">🎒</div>
           <h3>Пока пусто</h3>
@@ -504,25 +713,62 @@
       `;
     }
 
-    const total = inventory.reduce((sum, item) => sum + (Number(item.value) || 0), 0);
+    const total = inventory.reduce(
+      (sum, item) => sum + (Number(item.value) || 0), 0
+    );
 
     return `
       <div class="lc-row">
         <p>Предметов: <b>${inventory.length}</b></p>
         <p>Стоимость: <b>${total.toLocaleString("ru-RU")} 🪙</b></p>
       </div>
-      ${inventory.map(item => `
-        <div class="lc-item">
-          <span class="lc-item-icon">${item.emoji || "🎁"}</span>
-          <div class="lc-item-info">
-            <b>${escapeHtml(item.name || "Подарок")}</b>
-            <small>${escapeHtml(item.rarity || "Обычный")} · ${Number(item.value || 0).toLocaleString("ru-RU")} монет</small>
+
+      ${contract}
+
+      ${inventory.map(item => {
+        const isSelected = contractSelection.has(item.uid);
+
+        return `
+          <div class="lc-item">
+            <span class="lc-item-icon">${item.emoji || "🎁"}</span>
+            <div class="lc-item-info">
+              <b>${escapeHtml(item.name || "Подарок")}</b>
+              <small>${escapeHtml(item.rarity || "Обычный")} · ${Number(item.value || 0).toLocaleString("ru-RU")} монет</small>
+            </div>
+            <button
+              class="lc-contract-pick ${isSelected ? "active" : ""}"
+              data-contract-pick="${escapeHtml(item.uid || "")}">
+              ${isSelected ? "✓" : "Выбрать"}
+            </button>
+            <button class="lc-sell" data-sell="${escapeHtml(item.uid || "")}">
+              Продать
+            </button>
           </div>
-          <button class="lc-sell" data-sell="${escapeHtml(item.uid || "")}">Продать</button>
-        </div>
-      `).join("")}
-      <p class="lc-muted">Продажа удаляет предмет из инвентаря и начисляет его стоимость.</p>
+        `;
+      }).join("")}
+
+      <p class="lc-muted">
+        Продажа удаляет предмет из инвентаря и начисляет его стоимость.
+      </p>
     `;
+  }
+
+  function renderInventoryViews() {
+    const standalone = $("standaloneInventory");
+    const casePage = $("casePage");
+
+    if (standalone) {
+      standalone.innerHTML = inventoryHtml();
+    }
+
+    if (casePage && casePage.dataset.page === "inventory") {
+      casePage.innerHTML = inventoryHtml();
+    }
+
+    const tabs = document.querySelectorAll("[data-case-tab='inventory']");
+    tabs.forEach(tab => {
+      tab.textContent = "ИНВЕНТАРЬ (" + inventory.length + ")";
+    });
   }
 
   function showCasePage(page) {
@@ -530,14 +776,17 @@
     if (!target) return;
 
     if (page === "inventory") {
+      target.dataset.page = "inventory";
       target.innerHTML = inventoryHtml();
     } else {
+      target.dataset.page = "shop";
       const used = localStorage.getItem(STORE.caseDaily) === new Date().toDateString();
       target.innerHTML = caseShopHtml(used);
     }
   }
 
   // ОТДЕЛЬНЫЙ ЭКРАН ИНВЕНТАРЯ
+
   function inventoryPage() {
     injectCaseStyles();
     close();
@@ -574,11 +823,11 @@
 
     for (const [id, weight] of caseData.drops) {
       roll -= weight;
-      if (roll < 0) return normalItems[id] || nftItems[id];
+      if (roll < 0) return allItems[id];
     }
 
     const fallbackId = caseData.drops[caseData.drops.length - 1][0];
-    return normalItems[fallbackId] || nftItems[fallbackId];
+    return allItems[fallbackId];
   }
 
   function openSelectedCase(caseId) {
@@ -590,8 +839,11 @@
       return toast("Бесплатный кейс уже открыт сегодня!");
     }
 
-    if (coins < caseData.price) return toast("Недостаточно монет!");
+    if (coins < caseData.price) {
+      return toast("Недостаточно монет!");
+    }
 
+    // Списание производится до начала анимации
     if (caseData.price > 0) {
       coins -= caseData.price;
       updateCoins();
@@ -606,6 +858,8 @@
   function showCaseAnimation(caseData) {
     const page = $("casePage");
     if (!page) return;
+
+    page.dataset.page = "animation";
 
     page.innerHTML = `
       <p style="text-align:center;margin:4px 0 8px">${caseData.emoji} ${caseData.name}</p>
@@ -630,7 +884,6 @@
     `;
 
     const prize = choosePrize(caseData);
-    const allItems = { ...normalItems, ...nftItems };
     const ribbon = $("caseRibbon");
     const prizeIndex = 32;
 
@@ -713,6 +966,8 @@
     toast(prize.nft ? "Выпал NFT! 💎" : "Подарок добавлен в инвентарь!");
   }
 
+  // ПРОДАЖА ПОДАРКОВ
+
   function sellItem(uid) {
     const index = inventory.findIndex(item => item.uid === uid);
     if (index < 0) return toast("Предмет не найден.");
@@ -721,22 +976,18 @@
     const value = Math.max(0, Number(item.value) || 0);
 
     inventory.splice(index, 1);
+    contractSelection.delete(uid);
+
     coins += value;
     updateCoins();
 
-    const standalone = $("standaloneInventory");
-    const casePage = $("casePage");
-
-    if (standalone) {
-      standalone.innerHTML = inventoryHtml();
-    } else if (casePage) {
-      casePage.innerHTML = inventoryHtml();
-    }
+    renderInventoryViews();
 
     toast(`Продано за ${value.toLocaleString("ru-RU")} монет 🪙`);
   }
 
   // РЕАКЦИЯ
+
   function reactionGame() {
     reactionReady = false;
 
@@ -793,6 +1044,7 @@
   }
 
   // ШАХТА / КИРКА
+
   function mineCooldownMs() {
     return Math.max(1000, 3000 - mineLevel * 250);
   }
@@ -906,6 +1158,7 @@
   }
 
   // ЕЖЕДНЕВНЫЙ БОНУС
+
   function dailyBonus() {
     const today = new Date().toDateString();
 
@@ -921,6 +1174,7 @@
   }
 
   // ПРОФИЛЬ
+
   function profile() {
     const main = document.querySelector("main");
     const screen = $("inventoryScreen");
@@ -929,7 +1183,7 @@
     if (screen) screen.style.display = "none";
 
     open("👤 Профиль", `
-      <div class="game-stat"><span>Баланс</span><b>${coins.toLocaleString("ru-RU")} 🪙</b></div>
+      <div class="game-stat"><span>Баланс</span><b><span data-coins>${coins.toLocaleString("ru-RU")}</span> 🪙</b></div>
       <div class="game-stat"><span>Сила кирки</span><b>${power}</b></div>
       <div class="game-stat"><span>Уровень кирки</span><b>${mineLevel}</b></div>
       <div class="game-stat"><span>Предметов в инвентаре</span><b>${inventory.length}</b></div>
@@ -938,6 +1192,7 @@
   }
 
   // НИЖНЕЕ МЕНЮ
+
   function setActiveNav(button) {
     document.querySelectorAll(".nav-item").forEach(el => {
       el.classList.remove("active");
@@ -958,6 +1213,7 @@
   }
 
   // ОБРАБОТЧИКИ НАЖАТИЙ
+
   document.addEventListener("click", event => {
     const target = event.target;
     if (!(target instanceof Element)) return;
@@ -989,6 +1245,22 @@
     const caseOpen = target.closest("[data-case-open]");
     if (caseOpen) {
       openSelectedCase(caseOpen.dataset.caseOpen);
+      return;
+    }
+
+    const contractPick = target.closest("[data-contract-pick]");
+    if (contractPick) {
+      toggleContractItem(contractPick.dataset.contractPick);
+      return;
+    }
+
+    if (target.closest("[data-contract-create]")) {
+      createContract();
+      return;
+    }
+
+    if (target.closest("[data-contract-clear]")) {
+      clearContractSelection();
       return;
     }
 
