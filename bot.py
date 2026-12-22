@@ -2,31 +2,44 @@
 import os
 import asyncio
 import mimetypes
-import time
+from io import BytesIO
+from pathlib import Path
 
 from aiohttp import web
+
 from telegram import (
     Update,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
-    LabeledPrice
+    LabeledPrice,
 )
 from telegram.ext import (
     Application,
     CommandHandler,
+    CallbackQueryHandler,
     PreCheckoutQueryHandler,
     MessageHandler,
-    CallbackQueryHandler,
     ContextTypes,
-    filters
+    filters,
 )
 
 from db import init_db, add_stars_purchase, get_inventory
 
 
+# =========================
+# НАСТРОЙКИ
+# =========================
+
+BASE_DIR = Path(__file__).resolve().parent
+
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 WEBAPP_URL = os.environ["WEBAPP_URL"]
 PORT = int(os.getenv("PORT", "8080"))
+
+
+# =========================
+# МАГАЗИН TELEGRAM STARS
+# =========================
 
 ITEMS = {
     "gold_potato": ("🥔 Золотая картошка", 5),
@@ -37,38 +50,30 @@ ITEMS = {
     "rainbow_theme": ("🌈 Радужное оформление", 100),
 }
 
-GIFTS_CACHE = {
-    "data": None,
-    "time": 0
-}
 
-STICKER_CACHE = {}
-GIFTS_CACHE_SECONDS = 300
-
-
-# -----------------------------
+# =========================
 # TELEGRAM BOT
-# -----------------------------
+# =========================
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [
         [
             InlineKeyboardButton(
                 "🎮 Открыть Lucky Games",
-                web_app={"url": WEBAPP_URL}
+                web_app={"url": WEBAPP_URL},
             )
         ],
         [
             InlineKeyboardButton(
                 "⭐ Магазин",
-                callback_data="shop"
+                callback_data="shop",
             )
-        ]
+        ],
     ]
 
     await update.message.reply_text(
         "Добро пожаловать в Lucky Games!",
-        reply_markup=InlineKeyboardMarkup(keyboard)
+        reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
 
@@ -79,19 +84,23 @@ async def shop(update: Update, context: ContextTypes.DEFAULT_TYPE):
         keyboard.append([
             InlineKeyboardButton(
                 f"{name} — {price} ⭐",
-                callback_data=f"buy:{item_id}"
+                callback_data=f"buy:{item_id}",
             )
         ])
 
     await update.message.reply_text(
         "⭐ МАГАЗИН LUCKY GAMES\n\nВыбери предмет:",
-        reply_markup=InlineKeyboardMarkup(keyboard)
+        reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
 
 async def buy_item(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
+
+    if query.data == "shop":
+        await shop_from_callback(query)
+        return
 
     item_id = query.data.replace("buy:", "", 1)
 
@@ -103,17 +112,34 @@ async def buy_item(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await context.bot.send_invoice(
         chat_id=query.message.chat_id,
         title=name,
-        description=f"Косметический предмет для Lucky Games: {name}",
+        description=f"Косметический предмет Lucky Games: {name}",
         payload=f"item:{item_id}",
         currency="XTR",
         prices=[LabeledPrice(name, price)],
-        provider_token=""
+        provider_token="",
+    )
+
+
+async def shop_from_callback(query):
+    keyboard = []
+
+    for item_id, (name, price) in ITEMS.items():
+        keyboard.append([
+            InlineKeyboardButton(
+                f"{name} — {price} ⭐",
+                callback_data=f"buy:{item_id}",
+            )
+        ])
+
+    await query.message.reply_text(
+        "⭐ МАГАЗИН LUCKY GAMES\n\nВыбери предмет:",
+        reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
 
 async def precheckout(
     update: Update,
-    context: ContextTypes.DEFAULT_TYPE
+    context: ContextTypes.DEFAULT_TYPE,
 ):
     query = update.pre_checkout_query
     payload = query.invoice_payload
@@ -121,7 +147,7 @@ async def precheckout(
     if not payload.startswith("item:"):
         await query.answer(
             ok=False,
-            error_message="Неизвестный товар."
+            error_message="Неизвестный товар.",
         )
         return
 
@@ -130,7 +156,16 @@ async def precheckout(
     if item_id not in ITEMS:
         await query.answer(
             ok=False,
-            error_message="Товар больше не доступен."
+            error_message="Товар больше не доступен.",
+        )
+        return
+
+    expected_price = ITEMS[item_id][1]
+
+    if query.currency != "XTR" or query.total_amount != expected_price:
+        await query.answer(
+            ok=False,
+            error_message="Неверная стоимость товара.",
         )
         return
 
@@ -139,7 +174,7 @@ async def precheckout(
 
 async def successful_payment(
     update: Update,
-    context: ContextTypes.DEFAULT_TYPE
+    context: ContextTypes.DEFAULT_TYPE,
 ):
     payment = update.message.successful_payment
     payload = payment.invoice_payload
@@ -162,7 +197,7 @@ async def successful_payment(
 
     add_stars_purchase(
         update.effective_user.id,
-        item_id
+        item_id,
     )
 
     await update.message.reply_text(
@@ -171,7 +206,10 @@ async def successful_payment(
     )
 
 
-async def inventory(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def inventory_command(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
     items = get_inventory(update.effective_user.id)
 
     if not items:
@@ -191,264 +229,236 @@ async def inventory(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
-# -----------------------------
-# TELEGRAM GIFTS API
-# -----------------------------
-
-async def load_gifts(bot):
-    now = time.time()
-
-    if (
-        GIFTS_CACHE["data"] is not None
-        and now - GIFTS_CACHE["time"] < GIFTS_CACHE_SECONDS
-    ):
-        return GIFTS_CACHE["data"]
-
-    result = await bot.get_available_gifts()
-
-    gifts = []
-
-    for gift in result.gifts:
-        sticker = gift.sticker
-
-        gifts.append({
-            "id": gift.id,
-            "name": f"Telegram Gift {gift.id}",
-            "stars": gift.star_count,
-            "coins": gift.star_count,
-            "emoji": sticker.emoji,
-            "sticker_type": (
-                "video" if sticker.is_video
-                else "animated" if sticker.is_animated
-                else "static"
-            ),
-            "sticker_url": (
-                "/api/gift-sticker?file_id=" + gift.id
-            ),
-            "upgrade_stars": gift.upgrade_star_count,
-            "total_count": gift.total_count,
-            "remaining_count": gift.remaining_count
-        })
-
-    data = {
-        "ok": True,
-        "source": "Telegram Bot API",
-        "catalog_scope": "Gifts available to this bot",
-        "price_rule": "1 Star = 1 Lucky Games coin",
-        "count": len(gifts),
-        "gifts": gifts
-    }
-
-    GIFTS_CACHE["data"] = data
-    GIFTS_CACHE["time"] = now
-
-    return data
-
-
-async def gifts_api(request):
-    try:
-        bot = request.app["telegram_bot"]
-        data = await load_gifts(bot)
-
-        return web.json_response(data)
-
-    except Exception as error:
-        print("GIFTS API ERROR:", repr(error))
-
-        return web.json_response({
-            "ok": False,
-            "error": "Не удалось загрузить подарки Telegram."
-        }, status=502)
-
-
-# -----------------------------
-# GIFT STICKER FILE API
-# -----------------------------
-
-async def gift_sticker_api(request):
-    gift_id = request.query.get("file_id", "")
-
-    if not gift_id:
-        return web.json_response({
-            "ok": False,
-            "error": "Не указан file_id."
-        }, status=400)
-
-    bot = request.app["telegram_bot"]
-
-    try:
-        data = await load_gifts(bot)
-
-        gift = next(
-            (
-                item for item in data["gifts"]
-                if item["id"] == gift_id
-            ),
-            None
-        )
-
-        if gift is None:
-            return web.json_response({
-                "ok": False,
-                "error": "Подарок не найден."
-            }, status=404)
-
-        # Получаем оригинальный file_id из Telegram повторно
-        telegram_gifts = await bot.get_available_gifts()
-
-        original = next(
-            (
-                item for item in telegram_gifts.gifts
-                if item.id == gift_id
-            ),
-            None
-        )
-
-        if original is None:
-            return web.json_response({
-                "ok": False,
-                "error": "Стикер не найден."
-            }, status=404)
-
-        file_id = original.sticker.file_id
-
-        if file_id in STICKER_CACHE:
-            body, content_type = STICKER_CACHE[file_id]
-
-            return web.Response(
-                body=body,
-                content_type=content_type,
-                headers={
-                    "Cache-Control": "public, max-age=3600"
-                }
-            )
-
-        telegram_file = await bot.get_file(file_id)
-
-        file_bytes = await telegram_file.download_as_bytearray()
-
-        filename = telegram_file.file_path or ""
-        content_type = (
-            mimetypes.guess_type(filename)[0]
-            or "application/octet-stream"
-        )
-
-        body = bytes(file_bytes)
-
-        STICKER_CACHE[file_id] = (
-            body,
-            content_type
-        )
-
-        return web.Response(
-            body=body,
-            content_type=content_type,
-            headers={
-                "Cache-Control": "public, max-age=3600"
-            }
-        )
-
-    except Exception as error:
-        print("STICKER API ERROR:", repr(error))
-
-        return web.json_response({
-            "ok": False,
-            "error": "Не удалось загрузить стикер."
-        }, status=502)
-
-
-# -----------------------------
-# HEALTH CHECK
-# -----------------------------
+# =========================
+# WEB-СЕРВЕР
+# =========================
 
 async def health(request):
     return web.json_response({
         "ok": True,
-        "app": "Lucky Games"
+        "app": "Lucky Games",
     })
 
 
-# -----------------------------
-# SERVER
-# -----------------------------
+async def index(request):
+    file_path = BASE_DIR / "index.html"
+
+    if not file_path.exists():
+        return web.Response(
+            text="Не найден index.html",
+            status=404,
+        )
+
+    return web.FileResponse(file_path)
+
+
+async def static_file(request):
+    filename = request.match_info["filename"]
+
+    allowed_files = {
+        "style.css",
+        "game.js",
+        "favicon.ico",
+    }
+
+    if filename not in allowed_files:
+        raise web.HTTPNotFound()
+
+    file_path = BASE_DIR / filename
+
+    if not file_path.is_file():
+        raise web.HTTPNotFound()
+
+    return web.FileResponse(file_path)
+
+
+# =========================
+# НАСТОЯЩИЕ ПОДАРКИ TELEGRAM
+# =========================
+
+async def gifts_api(request):
+    telegram_app = request.app["telegram_app"]
+
+    try:
+        gifts = await telegram_app.bot.get_available_gifts()
+
+        result = []
+
+        for gift in gifts.gifts:
+            sticker = gift.sticker
+
+            result.append({
+                "id": gift.id,
+                "stars": gift.star_count,
+                "total_count": gift.total_count,
+                "remaining_count": gift.remaining_count,
+                "upgrade_stars": gift.upgrade_star_count,
+                "sticker_url": (
+                    f"/api/gifts/{gift.id}/sticker"
+                ),
+                "sticker_type": (
+                    "video" if sticker.is_video
+                    else "animated" if sticker.is_animated
+                    else "static"
+                ),
+                "emoji": sticker.emoji,
+            })
+
+        return web.json_response({
+            "ok": True,
+            "source": "Telegram Bot API",
+            "catalog_scope": "Gifts available to this bot",
+            "count": len(result),
+            "gifts": result,
+        })
+
+    except Exception as error:
+        return web.json_response({
+            "ok": False,
+            "error": str(error),
+        }, status=502)
+
+
+async def gift_sticker(request):
+    telegram_app = request.app["telegram_app"]
+    gift_id = request.match_info["gift_id"]
+
+    try:
+        gifts = await telegram_app.bot.get_available_gifts()
+
+        gift = next(
+            (item for item in gifts.gifts if item.id == gift_id),
+            None,
+        )
+
+        if gift is None:
+            raise web.HTTPNotFound(
+                text="Подарок не найден",
+            )
+
+        telegram_file = await telegram_app.bot.get_file(
+            gift.sticker.file_id
+        )
+
+        buffer = BytesIO()
+
+        await telegram_file.download_to_memory(
+            out=buffer
+        )
+
+        buffer.seek(0)
+
+        file_path = telegram_file.file_path or ""
+        content_type = (
+            mimetypes.guess_type(file_path)[0]
+            or "application/octet-stream"
+        )
+
+        return web.Response(
+            body=buffer.getvalue(),
+            content_type=content_type,
+            headers={
+                "Cache-Control": "public, max-age=3600",
+            },
+        )
+
+    except web.HTTPException:
+        raise
+
+    except Exception as error:
+        return web.json_response({
+            "ok": False,
+            "error": str(error),
+        }, status=502)
+
+
+# =========================
+# ЗАПУСК
+# =========================
 
 async def main():
     init_db()
 
-    application = (
+    telegram_app = (
         Application.builder()
         .token(BOT_TOKEN)
         .build()
     )
 
-    application.add_handler(
+    telegram_app.add_handler(
         CommandHandler("start", start)
     )
 
-    application.add_handler(
+    telegram_app.add_handler(
         CommandHandler("shop", shop)
     )
 
-    application.add_handler(
-        CommandHandler("inventory", inventory)
+    telegram_app.add_handler(
+        CommandHandler("inventory", inventory_command)
     )
 
-    application.add_handler(
+    telegram_app.add_handler(
+        CallbackQueryHandler(
+            buy_item,
+            pattern=r"^(buy:|shop$)",
+        )
+    )
+
+    telegram_app.add_handler(
         PreCheckoutQueryHandler(precheckout)
     )
 
-    application.add_handler(
+    telegram_app.add_handler(
         MessageHandler(
             filters.SUCCESSFUL_PAYMENT,
-            successful_payment
+            successful_payment,
         )
     )
 
-    application.add_handler(
-        CallbackQueryHandler(
-            buy_item,
-            pattern=r"^buy:"
-        )
+    await telegram_app.initialize()
+    await telegram_app.start()
+    await telegram_app.updater.start_polling()
+
+    web_app = web.Application()
+    web_app["telegram_app"] = telegram_app
+
+    web_app.router.add_get("/", index)
+    web_app.router.add_get("/index.html", index)
+    web_app.router.add_get("/health", health)
+
+    web_app.router.add_get("/api/gifts", gifts_api)
+    web_app.router.add_get(
+        "/api/gifts/{gift_id}/sticker",
+        gift_sticker,
     )
 
-    await application.initialize()
-    await application.start()
-    await application.updater.start_polling()
-
-    app = web.Application()
-
-    app["telegram_bot"] = application.bot
-
-    app.router.add_get(
-        "/health",
-        health
+    web_app.router.add_get(
+        "/{filename}",
+        static_file,
     )
 
-    app.router.add_get(
-        "/api/gifts",
-        gifts_api
-    )
-
-    app.router.add_get(
-        "/api/gift-sticker",
-        gift_sticker_api
-    )
-
-    runner = web.AppRunner(app)
+    runner = web.AppRunner(web_app)
     await runner.setup()
 
     site = web.TCPSite(
         runner,
         "0.0.0.0",
-        PORT
+        PORT,
     )
 
     await site.start()
 
-    print("Lucky Games server started!")
+    print(f"Lucky Games запущен на порту {PORT}")
 
-    await asyncio.Event().wait()
+    try:
+        await asyncio.Event().wait()
+    finally:
+        await runner.cleanup()
+        await telegram_app.updater.stop()
+        await telegram_app.stop()
+        await telegram_app.shutdown()
 
 
 if __name__ == "__main__":
     asyncio.run(main())
+
