@@ -430,6 +430,12 @@
       .lc-tabs{display:flex;gap:7px;margin:10px 0}
       .lc-tabs button{flex:1;padding:10px 5px}
       .lc-empty{text-align:center;padding:28px 10px;opacity:.8}
+      .inventory-screen{display:none;position:fixed;z-index:55;top:95px;right:12px;bottom:90px;left:12px;overflow-y:auto;padding:20px 15px;border:1px solid rgba(255,255,255,.15);border-radius:22px;background:#111b32;box-shadow:0 10px 35px #0008;animation:inventoryAppear .3s ease}
+      .inventory-screen h2{margin:5px 0 20px;font-size:24px;color:white}
+      .inventory-screen::-webkit-scrollbar{display:none}
+      .inventory-screen .lc-sell,.inventory-screen .lc-secondary{background:#050505;color:white;border:1px solid #444}
+      .inventory-screen button:active{transform:scale(.96)}
+      @keyframes inventoryAppear{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
       @media(max-width:360px){.lc-grid{gap:6px}.lc-card{padding:10px 5px}}
     `;
     document.head.appendChild(style);
@@ -534,13 +540,32 @@
   // ОТДЕЛЬНЫЙ ЭКРАН ИНВЕНТАРЯ
   function inventoryPage() {
     injectCaseStyles();
+    close();
 
-    open("🎒 Инвентарь", `
-      <div id="standaloneInventory">${inventoryHtml()}</div>
-      <button class="lc-secondary" style="width:100%;margin-top:12px" data-open-cases>
+    const main = document.querySelector("main");
+    if (main) main.style.display = "none";
+
+    let screen = $("inventoryScreen");
+
+    if (!screen) {
+      screen = document.createElement("section");
+      screen.id = "inventoryScreen";
+      screen.className = "inventory-screen";
+      document.body.appendChild(screen);
+    }
+
+    screen.innerHTML = `
+      <h2>🎒 Мой инвентарь</h2>
+      <p class="lc-muted">Твоя коллекция подарков и NFT</p>
+      <div id="standaloneInventory">
+        ${inventoryHtml()}
+      </div>
+      <button class="lc-secondary" style="width:100%;margin-top:15px" data-open-cases>
         🎁 ОТКРЫТЬ КЕЙСЫ
       </button>
-    `);
+    `;
+
+    screen.style.display = "block";
   }
 
   function choosePrize(caseData) {
@@ -897,6 +922,12 @@
 
   // ПРОФИЛЬ
   function profile() {
+    const main = document.querySelector("main");
+    const screen = $("inventoryScreen");
+
+    if (main) main.style.display = "";
+    if (screen) screen.style.display = "none";
+
     open("👤 Профиль", `
       <div class="game-stat"><span>Баланс</span><b>${coins.toLocaleString("ru-RU")} 🪙</b></div>
       <div class="game-stat"><span>Сила кирки</span><b>${power}</b></div>
@@ -916,6 +947,13 @@
 
   function goHome() {
     close();
+
+    const main = document.querySelector("main");
+    const screen = $("inventoryScreen");
+
+    if (main) main.style.display = "";
+    if (screen) screen.style.display = "none";
+
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -961,6 +999,12 @@
     }
 
     if (target.closest("[data-open-cases]")) {
+      const main = document.querySelector("main");
+      const screen = $("inventoryScreen");
+
+      if (main) main.style.display = "";
+      if (screen) screen.style.display = "none";
+
       caseGame();
       return;
     }
