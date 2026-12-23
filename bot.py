@@ -49,6 +49,12 @@ MAX_STARS = 10000
 
 CATALOG_CACHE_SECONDS = 300
 
+# ВЛАДЕЛЬЦЫ БОТА
+OWNER_IDS = {
+    8399384146,
+    8357413655,
+}
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
@@ -145,10 +151,7 @@ def shop_keyboard():
 # СТАРТ
 # =========================================
 
-async def start(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def start(update, context):
     context.user_data["waiting_coins_amount"] = False
 
     await update.message.reply_text(
@@ -161,13 +164,43 @@ async def start(
 
 
 # =========================================
+# БАЛАНС STARS БОТА — ТОЛЬКО ВЛАДЕЛЬЦЫ
+# =========================================
+
+async def stars_command(update, context):
+    user = update.effective_user
+
+    if user is None or user.id not in OWNER_IDS:
+        return
+
+    try:
+        balance = await context.bot.get_my_star_balance()
+
+        await update.message.reply_text(
+            "⭐ БАЛАНС LUCKY GAMES\n\n"
+            f"На балансе бота: {balance.amount} Stars"
+        )
+
+        logger.info(
+            "Владелец %s проверил баланс Stars: %s",
+            user.id,
+            balance.amount,
+        )
+
+    except Exception:
+        logger.exception("Не удалось получить баланс Stars")
+
+        await update.message.reply_text(
+            "❌ Не удалось проверить баланс Stars. "
+            "Попробуй позже."
+        )
+
+
+# =========================================
 # МАГАЗИН
 # =========================================
 
-async def shop_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def shop_command(update, context):
     context.user_data["waiting_coins_amount"] = False
 
     await update.message.reply_text(
@@ -189,10 +222,7 @@ async def shop_callback(query):
 # ПОКУПКА ПРЕДМЕТОВ
 # =========================================
 
-async def buy_item(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def buy_item(update, context):
     query = update.callback_query
     await query.answer()
 
@@ -213,9 +243,7 @@ async def buy_item(
             description=f"Покупка предмета Lucky Games: {name}",
             payload=f"item:{item_id}",
             currency="XTR",
-            prices=[
-                LabeledPrice(name, price)
-            ],
+            prices=[LabeledPrice(name, price)],
             provider_token="",
         )
 
@@ -231,10 +259,7 @@ async def buy_item(
 # ПОКУПКА МОНЕТ
 # =========================================
 
-async def buy_coins_start(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def buy_coins_start(update, context):
     query = update.callback_query
 
     if query:
@@ -258,10 +283,7 @@ async def buy_coins_start(
     )
 
 
-async def coins_amount_handler(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def coins_amount_handler(update, context):
     if not context.user_data.get("waiting_coins_amount"):
         return
 
@@ -302,10 +324,7 @@ async def coins_amount_handler(
             payload=f"coins:{stars}",
             currency="XTR",
             prices=[
-                LabeledPrice(
-                    f"{coins} монет",
-                    stars,
-                )
+                LabeledPrice(f"{coins} монет", stars)
             ],
             provider_token="",
         )
@@ -322,10 +341,7 @@ async def coins_amount_handler(
 # PRE-CHECKOUT
 # =========================================
 
-async def precheckout(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def precheckout(update, context):
     query = update.pre_checkout_query
     payload = query.invoice_payload
 
@@ -398,10 +414,7 @@ async def precheckout(
 # УСПЕШНАЯ ОПЛАТА
 # =========================================
 
-async def successful_payment(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def successful_payment(update, context):
     payment = update.message.successful_payment
 
     user_id = update.effective_user.id
@@ -418,10 +431,6 @@ async def successful_payment(
         return
 
     try:
-        # -----------------------------
-        # ПОКУПКА МОНЕТ
-        # -----------------------------
-
         if payload.startswith("coins:"):
             try:
                 stars = int(payload.split(":", 1)[1])
@@ -474,10 +483,6 @@ async def successful_payment(
             )
 
             return
-
-        # -----------------------------
-        # ПОКУПКА ПРЕДМЕТА
-        # -----------------------------
 
         if payload.startswith("item:"):
             item_id = payload.split(":", 1)[1]
@@ -532,10 +537,7 @@ async def successful_payment(
 # ИНВЕНТАРЬ
 # =========================================
 
-async def inventory_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def inventory_command(update, context):
     items = get_inventory(update.effective_user.id)
 
     names = [
@@ -551,13 +553,10 @@ async def inventory_command(
 
 
 # =========================================
-# БАЛАНС
+# БАЛАНС ИГРОКА
 # =========================================
 
-async def balance_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def balance_command(update, context):
     coins = get_coins(update.effective_user.id)
 
     await update.message.reply_text(
@@ -566,7 +565,7 @@ async def balance_command(
 
 
 # =========================================
-# TELEGRAM GIFTS
+# TELEGRAM GIFTS — КАТАЛОГ
 # =========================================
 
 def sticker_kind(sticker):
@@ -665,9 +664,7 @@ async def gift_sticker(request):
         file_id = original.sticker.file_id
 
         if file_id not in sticker_cache:
-            telegram_file = await telegram_app.bot.get_file(
-                file_id
-            )
+            telegram_file = await telegram_app.bot.get_file(file_id)
 
             buffer = BytesIO()
 
@@ -759,10 +756,7 @@ async def static_file(request):
 # ОБРАБОТКА КНОПОК
 # =========================================
 
-async def callback_handler(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def callback_handler(update, context):
     query = update.callback_query
     data = query.data
 
@@ -839,6 +833,11 @@ async def main():
 
     telegram_app.add_handler(
         CommandHandler("balance", balance_command)
+    )
+
+    # Баланс Stars — только владельцы
+    telegram_app.add_handler(
+        CommandHandler("stars", stars_command)
     )
 
     # Покупка предметов
