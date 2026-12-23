@@ -1,5 +1,7 @@
+
 import os
 import asyncio
+import logging
 import mimetypes
 from io import BytesIO
 from pathlib import Path
@@ -13,6 +15,7 @@ from telegram import (
     InlineKeyboardMarkup,
     LabeledPrice,
 )
+
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -23,12 +26,17 @@ from telegram.ext import (
     filters,
 )
 
-from db import init_db, add_stars_purchase, get_inventory, get_coins, add_coins
+from db import (
+    init_db,
+    get_inventory,
+    get_coins,
+    process_payment,
+)
 
 
-# =====================================
+# =========================================
 # НАСТРОЙКИ
-# =====================================
+# =========================================
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -36,19 +44,22 @@ BOT_TOKEN = os.environ["BOT_TOKEN"]
 WEBAPP_URL = os.environ["WEBAPP_URL"]
 PORT = int(os.getenv("PORT", "8080"))
 
+COINS_PER_STAR = 100
+MAX_STARS = 10000
+
 CATALOG_CACHE_SECONDS = 300
 
-catalog_cache = {
-    "updated": 0,
-    "gifts": [],
-}
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+)
 
-sticker_cache = {}
+logger = logging.getLogger("LuckyGames")
 
 
-# =====================================
-# МАГАЗИН TELEGRAM STARS
-# =====================================
+# =========================================
+# МАГАЗИН
+# =========================================
 
 ITEMS = {
     "gold_potato": ("🥔 Золотая картошка", 5),
@@ -59,16 +70,20 @@ ITEMS = {
     "rainbow_theme": ("🌈 Радужное оформление", 100),
 }
 
-# 1 звезда = 100 монет
-COINS_PER_STAR = 100
+catalog_cache = {
+    "updated": 0,
+    "gifts": [],
+}
+
+sticker_cache = {}
 
 
-# =====================================
-# TELEGRAM BOT
-# =====================================
+# =========================================
+# КЛАВИАТУРЫ
+# =========================================
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    keyboard = [
+def main_keyboard():
+    return InlineKeyboardMarkup([
         [
             InlineKeyboardButton(
                 "🎮 Открыть Lucky Games",
@@ -76,18 +91,29 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
         ],
         [
-            InlineKeyboardButton("⭐ Магазин", callback_data="shop"),
-            InlineKeyboardButton("💰 Купить монеты", callback_data="buy_coins"),
+            InlineKeyboardButton(
+                "⭐ Магазин",
+                callback_data="shop",
+            ),
+            InlineKeyboardButton(
+                "💰 Купить монеты",
+                callback_data="buy_coins",
+            ),
         ],
-    ]
+        [
+            InlineKeyboardButton(
+                "🎒 Инвентарь",
+                callback_data="inventory",
+            ),
+            InlineKeyboardButton(
+                "💳 Баланс",
+                callback_data="balance",
+            ),
+        ],
+    ])
 
-    await update.message.reply_text(
-        "Добро пожаловать в Lucky Games!",
-        reply_markup=InlineKeyboardMarkup(keyboard),
-    )
 
-
-async def shop(update: Update, context: ContextTypes.DEFAULT_TYPE):
+def shop_keyboard():
     keyboard = []
 
     for item_id, (name, price) in ITEMS.items():
@@ -99,206 +125,418 @@ async def shop(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ])
 
     keyboard.append([
-        InlineKeyboardButton("💰 Купить монеты", callback_data="buy_coins")
+        InlineKeyboardButton(
+            "💰 Купить монеты",
+            callback_data="buy_coins",
+        )
     ])
 
+    keyboard.append([
+        InlineKeyboardButton(
+            "⬅️ Главное меню",
+            callback_data="main_menu",
+        )
+    ])
+
+    return InlineKeyboardMarkup(keyboard)
+
+
+# =========================================
+# СТАРТ
+# =========================================
+
+async def start(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    context.user_data["waiting_coins_amount"] = False
+
     await update.message.reply_text(
-        "⭐ МАГАЗИН LUCKY GAMES\n\nВыбери предмет:",
-        reply_markup=InlineKeyboardMarkup(keyboard),
+        "🎮 ДОБРО ПОЖАЛОВАТЬ В LUCKY GAMES!\n\n"
+        "Здесь ты можешь покупать игровые предметы, "
+        "монеты и смотреть свой инвентарь.\n\n"
+        "Выбирай действие:",
+        reply_markup=main_keyboard(),
     )
 
 
-async def shop_from_callback(query):
-    keyboard = []
+# =========================================
+# МАГАЗИН
+# =========================================
 
-    for item_id, (name, price) in ITEMS.items():
-        keyboard.append([
-            InlineKeyboardButton(
-                f"{name} — {price} ⭐",
-                callback_data=f"buy:{item_id}",
-            )
-        ])
+async def shop_command(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    context.user_data["waiting_coins_amount"] = False
 
-    keyboard.append([
-        InlineKeyboardButton("💰 Купить монеты", callback_data="buy_coins")
-    ])
+    await update.message.reply_text(
+        "⭐ МАГАЗИН LUCKY GAMES\n\n"
+        "Выбери предмет:",
+        reply_markup=shop_keyboard(),
+    )
 
+
+async def shop_callback(query):
     await query.message.reply_text(
-        "⭐ МАГАЗИН LUCKY GAMES\n\nВыбери предмет:",
-        reply_markup=InlineKeyboardMarkup(keyboard),
+        "⭐ МАГАЗИН LUCKY GAMES\n\n"
+        "Выбери предмет:",
+        reply_markup=shop_keyboard(),
     )
 
 
-async def buy_item(update: Update, context: ContextTypes.DEFAULT_TYPE):
+# =========================================
+# ПОКУПКА ПРЕДМЕТОВ
+# =========================================
+
+async def buy_item(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
     query = update.callback_query
     await query.answer()
 
-    if query.data == "shop":
-        await shop_from_callback(query)
-        return
-
-    if query.data == "buy_coins":
-        await buy_coins_start(update, context)
-        return
-
-    item_id = query.data.replace("buy:", "", 1)
+    item_id = query.data.split(":", 1)[1]
 
     if item_id not in ITEMS:
+        await query.message.reply_text(
+            "❌ Такой товар не найден."
+        )
         return
 
     name, price = ITEMS[item_id]
 
-    await context.bot.send_invoice(
-        chat_id=query.message.chat_id,
-        title=name,
-        description=f"Косметический предмет Lucky Games: {name}",
-        payload=f"item:{item_id}",
-        currency="XTR",
-        prices=[LabeledPrice(name, price)],
-        provider_token="",
-    )
+    try:
+        await context.bot.send_invoice(
+            chat_id=query.message.chat_id,
+            title=name,
+            description=f"Покупка предмета Lucky Games: {name}",
+            payload=f"item:{item_id}",
+            currency="XTR",
+            prices=[
+                LabeledPrice(name, price)
+            ],
+            provider_token="",
+        )
+
+    except Exception:
+        logger.exception("Не удалось создать счёт за предмет")
+
+        await query.message.reply_text(
+            "❌ Не удалось создать счёт. Попробуй позже."
+        )
 
 
-async def buy_coins_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+# =========================================
+# ПОКУПКА МОНЕТ
+# =========================================
+
+async def buy_coins_start(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
     query = update.callback_query
+
     if query:
         await query.answer()
+        chat_id = query.message.chat_id
+    else:
+        chat_id = update.effective_chat.id
 
     context.user_data["waiting_coins_amount"] = True
 
-    text = (
-        "💰 Покупка монет\n\n"
-        f"Курс: 1⭐ = {COINS_PER_STAR} монет\n\n"
-        "Напиши, сколько звёзд хочешь потратить (только число, минимум 1):"
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text=(
+            "💰 ПОКУПКА ИГРОВЫХ МОНЕТ\n\n"
+            f"⭐ Курс: 1 звезда = {COINS_PER_STAR} монет.\n\n"
+            "Напиши количество звёзд, которое хочешь потратить.\n\n"
+            "Например: 5\n\n"
+            "Минимум: 1 ⭐\n"
+            f"Максимум: {MAX_STARS} ⭐"
+        ),
     )
 
-    if query:
-        await query.message.reply_text(text)
-    else:
-        await update.message.reply_text(text)
 
-
-async def coins_amount_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def coins_amount_handler(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
     if not context.user_data.get("waiting_coins_amount"):
         return
 
-    text = update.message.text.strip()
-
-    if not text.isdigit():
-        await update.message.reply_text("Нужно написать число. Например: 5")
+    if not update.message or not update.message.text:
         return
 
-    stars = int(text)
+    value = update.message.text.strip()
+
+    if not value.isdigit():
+        await update.message.reply_text(
+            "❌ Введи только число. Например: 5"
+        )
+        return
+
+    stars = int(value)
 
     if stars < 1:
-        await update.message.reply_text("Минимум 1 звезда.")
+        await update.message.reply_text(
+            "❌ Минимум 1 звезда."
+        )
         return
 
-    if stars > 10000:
-        await update.message.reply_text("Слишком много. Максимум 10000 ⭐ за раз.")
+    if stars > MAX_STARS:
+        await update.message.reply_text(
+            f"❌ Максимум {MAX_STARS} звёзд за одну покупку."
+        )
         return
-
-    context.user_data["waiting_coins_amount"] = False
 
     coins = stars * COINS_PER_STAR
 
-    await context.bot.send_invoice(
-        chat_id=update.effective_chat.id,
-        title=f"{coins} игровых монет",
-        description=f"Покупка {coins} монет за {stars}⭐",
-        payload=f"coins:{stars}",
-        currency="XTR",
-        prices=[LabeledPrice(f"{coins} монет", stars)],
-        provider_token="",
-    )
+    context.user_data["waiting_coins_amount"] = False
+
+    try:
+        await context.bot.send_invoice(
+            chat_id=update.effective_chat.id,
+            title=f"{coins} игровых монет",
+            description=f"Покупка {coins} монет за {stars} Telegram Stars.",
+            payload=f"coins:{stars}",
+            currency="XTR",
+            prices=[
+                LabeledPrice(
+                    f"{coins} монет",
+                    stars,
+                )
+            ],
+            provider_token="",
+        )
+
+    except Exception:
+        logger.exception("Ошибка создания счёта на монеты")
+
+        await update.message.reply_text(
+            "❌ Не удалось создать счёт. Попробуй ещё раз."
+        )
 
 
-async def precheckout(update: Update, context: ContextTypes.DEFAULT_TYPE):
+# =========================================
+# PRE-CHECKOUT
+# =========================================
+
+async def precheckout(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
     query = update.pre_checkout_query
     payload = query.invoice_payload
 
-    if payload.startswith("item:"):
-        item_id = payload.split(":", 1)[1]
-
-        if item_id not in ITEMS:
-            await query.answer(ok=False, error_message="Товар больше не доступен.")
+    try:
+        if query.currency != "XTR":
+            await query.answer(
+                ok=False,
+                error_message="Неверная валюта оплаты.",
+            )
             return
 
-        expected_price = ITEMS[item_id][1]
+        if payload.startswith("item:"):
+            item_id = payload.split(":", 1)[1]
 
-        if query.currency != "XTR" or query.total_amount != expected_price:
-            await query.answer(ok=False, error_message="Неверная стоимость.")
+            if item_id not in ITEMS:
+                await query.answer(
+                    ok=False,
+                    error_message="Товар больше недоступен.",
+                )
+                return
+
+            expected_price = ITEMS[item_id][1]
+
+            if query.total_amount != expected_price:
+                await query.answer(
+                    ok=False,
+                    error_message="Неверная стоимость товара.",
+                )
+                return
+
+        elif payload.startswith("coins:"):
+            try:
+                stars = int(payload.split(":", 1)[1])
+            except ValueError:
+                stars = 0
+
+            if not 1 <= stars <= MAX_STARS:
+                await query.answer(
+                    ok=False,
+                    error_message="Недопустимая сумма.",
+                )
+                return
+
+            if query.total_amount != stars:
+                await query.answer(
+                    ok=False,
+                    error_message="Неверная сумма оплаты.",
+                )
+                return
+
+        else:
+            await query.answer(
+                ok=False,
+                error_message="Неизвестный товар.",
+            )
             return
 
         await query.answer(ok=True)
-        return
 
-    if payload.startswith("coins:"):
-        try:
-            stars = int(payload.split(":", 1)[1])
-        except ValueError:
-            await query.answer(ok=False, error_message="Ошибка.")
-            return
+    except Exception:
+        logger.exception("Ошибка pre-checkout")
 
-        if query.currency != "XTR" or query.total_amount != stars:
-            await query.answer(ok=False, error_message="Неверная сумма.")
-            return
-
-        await query.answer(ok=True)
-        return
-
-    await query.answer(ok=False, error_message="Неизвестный товар.")
+        await query.answer(
+            ok=False,
+            error_message="Не удалось проверить заказ.",
+        )
 
 
-async def successful_payment(update: Update, context: ContextTypes.DEFAULT_TYPE):
+# =========================================
+# УСПЕШНАЯ ОПЛАТА
+# =========================================
+
+async def successful_payment(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
     payment = update.message.successful_payment
+
+    user_id = update.effective_user.id
     payload = payment.invoice_payload
 
-    if payload.startswith("item:"):
-        item_id = payload.split(":", 1)[1]
-
-        if item_id not in ITEMS:
-            return
-
-        name, price = ITEMS[item_id]
-
-        if payment.currency != "XTR" or payment.total_amount != price:
-            return
-
-        add_stars_purchase(update.effective_user.id, item_id)
-
-        await update.message.reply_text(
-            f"⭐ Покупка успешна!\n\n{name} добавлен в твой профиль."
-        )
+    if payment.currency != "XTR":
+        logger.error("Платёж получен в неверной валюте")
         return
 
-    if payload.startswith("coins:"):
-        try:
-            stars = int(payload.split(":", 1)[1])
-        except ValueError:
+    charge_id = payment.telegram_payment_charge_id
+
+    if not charge_id:
+        logger.error("У платежа отсутствует charge ID")
+        return
+
+    try:
+        # -----------------------------
+        # ПОКУПКА МОНЕТ
+        # -----------------------------
+
+        if payload.startswith("coins:"):
+            try:
+                stars = int(payload.split(":", 1)[1])
+            except ValueError:
+                return
+
+            if not 1 <= stars <= MAX_STARS:
+                return
+
+            if payment.total_amount != stars:
+                logger.error("Несовпадение суммы покупки монет")
+                return
+
+            coins = stars * COINS_PER_STAR
+
+            first_processing = process_payment(
+                user_id=user_id,
+                charge_id=charge_id,
+                payload=payload,
+                stars=stars,
+                coins=coins,
+            )
+
+            if not first_processing:
+                logger.warning(
+                    "Повторный платёж проигнорирован: %s",
+                    charge_id,
+                )
+
+                await update.message.reply_text(
+                    "ℹ️ Этот платёж уже был обработан. "
+                    "Повторное начисление не выполнено."
+                )
+                return
+
+            balance = get_coins(user_id)
+
+            logger.info(
+                "Монеты начислены: user=%s stars=%s coins=%s",
+                user_id,
+                stars,
+                coins,
+            )
+
+            await update.message.reply_text(
+                "⭐ ОПЛАТА УСПЕШНА!\n\n"
+                f"💰 Начислено: {coins} монет\n"
+                f"💳 Твой баланс: {balance} монет\n\n"
+                "Спасибо за покупку! 🎉"
+            )
+
             return
 
-        if payment.currency != "XTR" or payment.total_amount != stars:
+        # -----------------------------
+        # ПОКУПКА ПРЕДМЕТА
+        # -----------------------------
+
+        if payload.startswith("item:"):
+            item_id = payload.split(":", 1)[1]
+
+            if item_id not in ITEMS:
+                return
+
+            name, price = ITEMS[item_id]
+
+            if payment.total_amount != price:
+                logger.error("Несовпадение цены предмета")
+                return
+
+            first_processing = process_payment(
+                user_id=user_id,
+                charge_id=charge_id,
+                payload=payload,
+                stars=price,
+                item=item_id,
+            )
+
+            if not first_processing:
+                await update.message.reply_text(
+                    "ℹ️ Этот платёж уже был обработан."
+                )
+                return
+
+            await update.message.reply_text(
+                "⭐ ПОКУПКА УСПЕШНА!\n\n"
+                f"{name}\n\n"
+                "Предмет добавлен в твой инвентарь! 🎉"
+            )
+
             return
 
-        coins = stars * COINS_PER_STAR
-        add_coins(update.effective_user.id, coins)
+        logger.error("Неизвестный платёжный payload: %s", payload)
 
-        balance = get_coins(update.effective_user.id)
+    except Exception:
+        logger.exception(
+            "Ошибка обработки платежа. Charge ID: %s",
+            charge_id,
+        )
 
         await update.message.reply_text(
-            f"⭐ Покупка успешна!\n\n"
-            f"Начислено: {coins} монет\n"
-            f"Твой баланс: {balance} монет"
+            "⚠️ Оплата получена, но возникла ошибка "
+            "при обработке заказа. Сохрани информацию "
+            "о платеже и обратись к администратору."
         )
 
 
-async def inventory_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+# =========================================
+# ИНВЕНТАРЬ
+# =========================================
+
+async def inventory_command(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
     items = get_inventory(update.effective_user.id)
-
-    if not items:
-        await update.message.reply_text("Твой инвентарь пока пуст.")
-        return
 
     names = [
         ITEMS[item[0]][0]
@@ -307,24 +545,37 @@ async def inventory_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     ]
 
     await update.message.reply_text(
-        "🎒 ТВОЙ ИНВЕНТАРЬ\n\n" + "\n".join(names)
+        "🎒 ТВОЙ ИНВЕНТАРЬ\n\n"
+        + ("\n".join(names) if names else "Инвентарь пока пуст.")
     )
 
 
-async def balance_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+# =========================================
+# БАЛАНС
+# =========================================
+
+async def balance_command(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
     coins = get_coins(update.effective_user.id)
-    await update.message.reply_text(f"💰 Твой баланс: {coins} монет")
+
+    await update.message.reply_text(
+        f"💰 ТВОЙ БАЛАНС\n\n{coins} монет"
+    )
 
 
-# =====================================
-# КАТАЛОГ TELEGRAM GIFTS
-# =====================================
+# =========================================
+# TELEGRAM GIFTS
+# =========================================
 
 def sticker_kind(sticker):
     if sticker.is_video:
         return "video"
+
     if sticker.is_animated:
         return "animated"
+
     return "static"
 
 
@@ -350,9 +601,13 @@ async def get_catalog(bot, force=False):
             "name": "Подарок Telegram",
             "stars": int(gift.star_count),
             "emoji": sticker.emoji or "🎁",
-            "total_count": gift.total_count,
-            "remaining_count": gift.remaining_count,
-            "upgrade_stars": gift.upgrade_star_count,
+            "total_count": getattr(gift, "total_count", None),
+            "remaining_count": getattr(gift, "remaining_count", None),
+            "upgrade_stars": getattr(
+                gift,
+                "upgrade_star_count",
+                None,
+            ),
             "sticker_url": f"/api/gifts/{gift.id}/sticker",
             "sticker_type": sticker_kind(sticker),
         })
@@ -378,6 +633,8 @@ async def gifts_api(request):
         })
 
     except Exception:
+        logger.exception("Ошибка каталога подарков")
+
         return web.json_response({
             "ok": False,
             "error": "Не удалось получить каталог Telegram.",
@@ -390,36 +647,38 @@ async def gift_sticker(request):
     gift_id = request.match_info["gift_id"]
 
     try:
-        gifts = await get_catalog(telegram_app.bot)
-
-        gift = next(
-            (item for item in gifts if item["id"] == gift_id),
-            None,
-        )
-
-        if gift is None:
-            raise web.HTTPNotFound(text="Подарок не найден")
-
         available = await telegram_app.bot.get_available_gifts()
 
         original = next(
-            (item for item in available.gifts if str(item.id) == gift_id),
+            (
+                gift for gift in available.gifts
+                if str(gift.id) == gift_id
+            ),
             None,
         )
 
         if original is None:
-            raise web.HTTPNotFound(text="Подарок больше недоступен")
+            raise web.HTTPNotFound(
+                text="Подарок не найден"
+            )
 
         file_id = original.sticker.file_id
 
         if file_id not in sticker_cache:
-            telegram_file = await telegram_app.bot.get_file(file_id)
+            telegram_file = await telegram_app.bot.get_file(
+                file_id
+            )
 
             buffer = BytesIO()
-            await telegram_file.download_to_memory(out=buffer)
+
+            await telegram_file.download_to_memory(
+                out=buffer
+            )
+
             buffer.seek(0)
 
             file_path = telegram_file.file_path or ""
+
             content_type = (
                 mimetypes.guess_type(file_path)[0]
                 or "application/octet-stream"
@@ -445,15 +704,17 @@ async def gift_sticker(request):
         raise
 
     except Exception:
+        logger.exception("Ошибка загрузки стикера")
+
         return web.json_response({
             "ok": False,
             "error": "Не удалось загрузить стикер.",
         }, status=502)
 
 
-# =====================================
+# =========================================
 # WEB-СЕРВЕР
-# =====================================
+# =========================================
 
 async def health(request):
     return web.json_response({
@@ -465,7 +726,7 @@ async def health(request):
 async def index(request):
     file_path = BASE_DIR / "index.html"
 
-    if not file_path.exists():
+    if not file_path.is_file():
         return web.Response(
             text="Не найден index.html",
             status=404,
@@ -494,11 +755,67 @@ async def static_file(request):
     return web.FileResponse(file_path)
 
 
-# =====================================
+# =========================================
+# ОБРАБОТКА КНОПОК
+# =========================================
+
+async def callback_handler(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    query = update.callback_query
+    data = query.data
+
+    if data == "shop":
+        await query.answer()
+        await shop_callback(query)
+
+    elif data == "buy_coins":
+        await buy_coins_start(update, context)
+
+    elif data == "inventory":
+        await query.answer()
+
+        items = get_inventory(update.effective_user.id)
+
+        names = [
+            ITEMS[item[0]][0]
+            for item in items
+            if item[0] in ITEMS
+        ]
+
+        await query.message.reply_text(
+            "🎒 ТВОЙ ИНВЕНТАРЬ\n\n"
+            + ("\n".join(names) if names else "Пока пусто.")
+        )
+
+    elif data == "balance":
+        await query.answer()
+
+        coins = get_coins(update.effective_user.id)
+
+        await query.message.reply_text(
+            f"💰 Твой баланс: {coins} монет"
+        )
+
+    elif data == "main_menu":
+        await query.answer()
+
+        context.user_data["waiting_coins_amount"] = False
+
+        await query.message.reply_text(
+            "🎮 Главное меню Lucky Games:",
+            reply_markup=main_keyboard(),
+        )
+
+
+# =========================================
 # ЗАПУСК
-# =====================================
+# =========================================
 
 async def main():
+    logger.info("Инициализация базы данных...")
+
     init_db()
 
     telegram_app = (
@@ -507,22 +824,45 @@ async def main():
         .build()
     )
 
-    telegram_app.add_handler(CommandHandler("start", start))
-    telegram_app.add_handler(CommandHandler("shop", shop))
-    telegram_app.add_handler(CommandHandler("inventory", inventory_command))
-    telegram_app.add_handler(CommandHandler("balance", balance_command))
+    # Команды
+    telegram_app.add_handler(
+        CommandHandler("start", start)
+    )
 
+    telegram_app.add_handler(
+        CommandHandler("shop", shop_command)
+    )
+
+    telegram_app.add_handler(
+        CommandHandler("inventory", inventory_command)
+    )
+
+    telegram_app.add_handler(
+        CommandHandler("balance", balance_command)
+    )
+
+    # Покупка предметов
     telegram_app.add_handler(
         CallbackQueryHandler(
             buy_item,
-            pattern=r"^(buy:|shop\( |buy_coins \))",
+            pattern=r"^buy:.+$",
         )
     )
 
+    # Остальные кнопки
+    telegram_app.add_handler(
+        CallbackQueryHandler(
+            callback_handler,
+            pattern=r"^(shop|buy_coins|inventory|balance|main_menu)$",
+        )
+    )
+
+    # Проверка оплаты
     telegram_app.add_handler(
         PreCheckoutQueryHandler(precheckout)
     )
 
+    # Успешная оплата
     telegram_app.add_handler(
         MessageHandler(
             filters.SUCCESSFUL_PAYMENT,
@@ -530,33 +870,45 @@ async def main():
         )
     )
 
+    # Ввод суммы покупки монет
     telegram_app.add_handler(
         MessageHandler(
-            filters.TEXT & \~filters.COMMAND,
+            filters.TEXT & ~filters.COMMAND,
             coins_amount_handler,
         )
     )
 
+    # Запуск Telegram
     await telegram_app.initialize()
     await telegram_app.start()
     await telegram_app.updater.start_polling()
 
+    # Запуск веб-сервера
     web_app = web.Application()
+
     web_app["telegram_app"] = telegram_app
 
     web_app.router.add_get("/", index)
     web_app.router.add_get("/index.html", index)
     web_app.router.add_get("/health", health)
 
-    web_app.router.add_get("/api/gifts", gifts_api)
+    web_app.router.add_get(
+        "/api/gifts",
+        gifts_api,
+    )
+
     web_app.router.add_get(
         "/api/gifts/{gift_id}/sticker",
         gift_sticker,
     )
 
-    web_app.router.add_get("/{filename}", static_file)
+    web_app.router.add_get(
+        "/{filename}",
+        static_file,
+    )
 
     runner = web.AppRunner(web_app)
+
     await runner.setup()
 
     site = web.TCPSite(
@@ -567,16 +919,27 @@ async def main():
 
     await site.start()
 
-    print(f"Lucky Games запущен на порту {PORT}")
+    logger.info(
+        "Lucky Games запущен на порту %s",
+        PORT,
+    )
 
     try:
         await asyncio.Event().wait()
+
     finally:
+        logger.info("Остановка Lucky Games...")
+
         await runner.cleanup()
+
         await telegram_app.updater.stop()
         await telegram_app.stop()
         await telegram_app.shutdown()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+
+    except KeyboardInterrupt:
+        logger.info("Бот остановлен")
